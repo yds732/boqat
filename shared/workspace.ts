@@ -6,8 +6,13 @@ export type Vec3 = [number, number, number];
 
 export const MAX_AXES = 3;
 export const MIN_IDEAS_TO_PLOT = 3;
-/** Every position is within -AXIS_RANGE..AXIS_RANGE on every axis. The first round fills it. */
+/** Every position is within -AXIS_RANGE..AXIS_RANGE on every axis. */
 export const AXIS_RANGE = 10;
+/**
+ * The first round of ideas is spread over -FIRST_ROUND_SPREAD..FIRST_ROUND_SPREAD, so only
+ * ideas that go clearly further than anything in it reach the edge of the cube.
+ */
+export const FIRST_ROUND_SPREAD = 6;
 export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 400, name: 16 } as const;
 /** A blend combines this many ideas. Each weight is a whole number in WEIGHT_RANGE. */
 export const BLEND = { min: 2, max: 4 } as const;

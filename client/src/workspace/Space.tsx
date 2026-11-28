@@ -1,8 +1,10 @@
 // The 3D idea space, drawn by hand on a canvas: no 3D library. Drag to rotate,
 // scroll to zoom. In 2D view the camera looks straight down the third axis,
 // and anything further away is drawn more faintly, so depth still reads.
+// Double-click or right-click a point to pick it up; it follows the mouse in
+// the plane of the screen until you click again (Esc puts it back).
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
 
 export type ViewMode = "3d" | "2d";
@@ -19,7 +21,28 @@ interface Props {
   /** `add` is true for shift-, cmd- or ctrl-click, which adds to or removes from the selection. */
   onSelect: (id: string | null, add: boolean) => void;
   onHover: (hover: { id: string; x: number; y: number } | null) => void;
+  /** A point being dragged by hand: sent while it moves, and once more when it's put down. Null puts it back where it was placed. */
+  onPlace: (id: string, position: Vec3 | null) => void;
 }
+
+/** How often a dragged point's position is sent to everyone else. */
+const PLACE_EVERY_MS = 60;
+
+/**
+ * A dot grows with how much is written about the idea and how connected it is:
+ * from 0.8x for a bare title with no links to 2x for a full description and 5+ links.
+ */
+export function dotScale(detailsLength: number, links: number): number {
+  return 0.8 + 0.6 * Math.min(1, detailsLength / 300) + 0.6 * Math.min(1, links / 5);
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Opacity for anything greyed out by the focus view. */
 const DIMMED = 0.1;
@@ -31,6 +54,8 @@ interface Projected {
   y: number;
   /** -1 (far) .. 1 (near) */
   depth: number;
+  /** Perspective factor at this point (1 in 2D). */
+  f: number;
 }
 
 const DEFAULT_YAW = -0.62;
@@ -52,10 +77,12 @@ const COLORS = {
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
-export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover }: Props) {
+export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover, onPlace }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover });
-  props.current = { axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover };
+  const props = useRef({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover, onPlace });
+  props.current = { axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover, onPlace };
+  /** The title of the point being dragged, for the hint under the canvas. */
+  const [grabbing, setGrabbing] = useState<string | null>(null);
 
   const view = useRef({
     yaw: DEFAULT_YAW,
@@ -63,9 +90,15 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     zoom: 1,
     /** Shown positions ease towards the real ones. */
     shown: new Map<string, { pos: Vec3; born: number }>(),
-    projected: new Map<string, { x: number; y: number }>(),
+    projected: new Map<string, { x: number; y: number; r: number; f: number }>(),
     hoverId: null as string | null,
     drag: null as { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null,
+    /** A point picked up by double- or right-click, following the mouse. */
+    grab: null as { id: string; pos: Vec3; original: Vec3; wasManual: boolean; sentAt: number } | null,
+    /** Where a dropped point was put, held until the server's copy catches up. */
+    pinned: null as { id: string; pos: Vec3; until: number } | null,
+    /** This frame's camera, so pointer handlers can turn screen movement into world movement. */
+    cam: { cosY: 1, sinY: 0, cosP: 1, sinP: 0, scale: 1, extent: 1 },
   });
 
   useEffect(() => {
@@ -109,11 +142,20 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
 
       // Ease ideas to their positions.
       const placed = ideas.filter((i) => i.position);
+      if (v.pinned) {
+        const server = ideas.find((i) => i.id === v.pinned!.id)?.position;
+        const caughtUp = server && server.every((c, k) => Math.abs(c - v.pinned!.pos[k]) < 0.05);
+        if (caughtUp || now > v.pinned.until) v.pinned = null;
+      }
       for (const idea of placed) {
-        const target = idea.position!;
+        // A point in your hand (or just put down) sits exactly where you put it.
+        const held = v.grab?.id === idea.id ? v.grab.pos : v.pinned?.id === idea.id ? v.pinned.pos : null;
+        const target = held ?? idea.position!;
         const entry = v.shown.get(idea.id);
         if (!entry) {
           v.shown.set(idea.id, { pos: [...target] as Vec3, born: now });
+        } else if (held) {
+          entry.pos = [...held] as Vec3;
         } else {
           for (let k = 0; k < 3; k++) entry.pos[k] += (target[k] - entry.pos[k]) * 0.12;
         }
@@ -132,6 +174,7 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
       const cosP = Math.cos(v.pitch);
       const sinP = Math.sin(v.pitch);
       const perspective = mode === "3d";
+      v.cam = { cosY, sinY, cosP, sinP, scale, extent };
 
       const project = (p: Vec3): Projected => {
         const x = p[0] / extent;
@@ -142,7 +185,7 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
         const y2 = y * cosP - z1 * sinP;
         const z2 = y * sinP + z1 * cosP;
         const f = perspective ? CAMERA / (CAMERA - z2) : 1;
-        return { x: cx + x1 * f * scale, y: cy - y2 * f * scale, depth: Math.max(-1, Math.min(1, z2 / 1.2)) };
+        return { x: cx + x1 * f * scale, y: cy - y2 * f * scale, depth: Math.max(-1, Math.min(1, z2 / 1.2)), f };
       };
 
       const line = (a: Vec3, b: Vec3, rgb: string, alpha: number, segments = 1) => {
@@ -181,6 +224,9 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
         line([t, -R, -R], [t, -R, R], COLORS.grid, 0.09, 4);
       }
 
+      /** Space already used by text, so idea labels can keep clear of it (axis names first). */
+      const taken: Box[] = [];
+
       // The three axes through the centre, with labels at the positive end.
       ctx.font = "500 11px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif";
       for (let k = 0; k < 3; k++) {
@@ -197,7 +243,12 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
         const label = project(end);
         ctx.fillStyle = `rgba(${COLORS.text}, ${(used ? 0.95 : 0.35) * fade(label.depth)})`;
         ctx.textAlign = "center";
-        ctx.fillText(used ? axes[k].toUpperCase() : `AXIS ${k + 1}`, label.x, label.y);
+        const axisText = used ? axes[k].toUpperCase() : `AXIS ${k + 1}`;
+        ctx.fillText(axisText, label.x, label.y);
+        if (used) {
+          const w = ctx.measureText(axisText).width;
+          taken.push({ x: label.x - w / 2, y: label.y - 11, w, h: 14 });
+        }
         const neg: Vec3 = [0, 0, 0];
         neg[k] = -R * 1.1;
         const negLabel = project(neg);
@@ -309,17 +360,28 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
         ghost = project(centre);
       }
 
-      // Points, far ones first so near ones sit on top.
+      // How many links each idea has, either way: bigger dots for better-connected ideas.
+      const linkCount = new Map<string, number>();
+      for (const idea of ideas) {
+        for (const parentId of idea.parentIds) {
+          linkCount.set(idea.id, (linkCount.get(idea.id) ?? 0) + 1);
+          linkCount.set(parentId, (linkCount.get(parentId) ?? 0) + 1);
+        }
+      }
+
+      // Points, far ones first so near ones sit on top. Labels go on afterwards.
       const drawn = placed
         .map((idea) => ({ idea, p: project(v.shown.get(idea.id)!.pos), born: v.shown.get(idea.id)!.born }))
         .sort((a, b) => a.p.depth - b.p.depth);
       v.projected.clear();
+      const labels: Array<{ text: string; x: number; y: number; r: number; alpha: number; active: boolean; depth: number; gap: number }> = [];
       for (const { idea, p, born } of drawn) {
-        v.projected.set(idea.id, { x: p.x, y: p.y });
         const alpha = fade(p.depth) * lit(idea.id);
         const grow = Math.min(1, (now - born) / 350);
         const iteration = idea.parentIds.length > 0;
-        const radius = (idea.blend ? 5.2 : iteration ? 3.6 : 4.2) * (0.4 + 0.6 * grow);
+        const size = dotScale(idea.details.length, linkCount.get(idea.id) ?? 0);
+        const radius = (idea.blend ? 5.2 : iteration ? 3.6 : 4.2) * size * (0.4 + 0.6 * grow);
+        v.projected.set(idea.id, { x: p.x, y: p.y, r: radius, f: p.f });
         const rgb = idea.final ? COLORS.final : idea.blend ? COLORS.blend : iteration ? COLORS.iteration : COLORS.original;
         const active = selectedIds.includes(idea.id) || idea.id === v.hoverId;
         const trayIndex = tray.findIndex((t) => t.id === idea.id);
@@ -377,11 +439,41 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
           ctx.fill();
         }
 
-        ctx.font = `${active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
-        ctx.textAlign = "left";
-        ctx.fillStyle = `rgba(${COLORS.text}, ${(active ? 1 : 0.86) * alpha * grow})`;
         const label = `${idea.final ? "★ " : ""}${idea.title}`;
-        ctx.fillText(label.length > 28 ? `${label.slice(0, 27)}…` : label, p.x + (idea.final ? 15 : 9), p.y + 4);
+        labels.push({
+          text: label.length > 28 ? `${label.slice(0, 27)}…` : label,
+          x: p.x,
+          y: p.y,
+          r: radius + (idea.final ? 8 : 0),
+          alpha: alpha * grow,
+          active: active || v.grab?.id === idea.id,
+          depth: p.depth,
+          gap: 5,
+        });
+      }
+
+      // Labels: the selected or hovered ones first, then nearest first. Each tries to
+      // the right of its dot, then left, above and below; if all of those would cover
+      // a label already drawn, it's greyed right down instead, so the front stays readable.
+      labels.sort((a, b) => (a.active === b.active ? b.depth - a.depth : a.active ? -1 : 1));
+      const H = 14;
+      for (const l of labels) {
+        ctx.font = `${l.active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
+        const w = ctx.measureText(l.text).width;
+        const spots: Box[] = [
+          { x: l.x + l.r + l.gap, y: l.y - H / 2, w, h: H },
+          { x: l.x - l.r - l.gap - w, y: l.y - H / 2, w, h: H },
+          { x: l.x - w / 2, y: l.y - l.r - l.gap - H, w, h: H },
+          { x: l.x - w / 2, y: l.y + l.r + l.gap, w, h: H },
+        ];
+        const free = spots.find((b) => b.x >= 0 && b.x + b.w <= width && !taken.some((t) => overlaps(t, b)));
+        const at = free ?? spots[0];
+        if (free) taken.push(free);
+        ctx.textAlign = "left";
+        ctx.fillStyle = free
+          ? `rgba(${COLORS.text}, ${(l.active ? 1 : 0.86) * l.alpha})`
+          : `rgba(${COLORS.muted}, ${0.22 * l.alpha})`;
+        ctx.fillText(l.text, at.x, at.y + H - 3);
       }
 
       if (ghost) {
@@ -418,10 +510,10 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
       const x = clientX - rect.left;
       const y = clientY - rect.top;
       let best: string | null = null;
-      let bestDist = 14;
+      let bestDist = Infinity;
       for (const [id, p] of view.current.projected) {
         const d = Math.hypot(p.x - x, p.y - y);
-        if (d < bestDist) {
+        if (d < Math.max(14, p.r + 6) && d < bestDist) {
           best = id;
           bestDist = d;
         }
@@ -429,14 +521,102 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
       return { id: best, x, y };
     };
 
+    // ---------- Moving a point by hand ----------
+
+    const clamp = (n: number) => Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, n));
+
+    const pickUp = (clientX: number, clientY: number) => {
+      const v = view.current;
+      const id = pick(clientX, clientY).id;
+      const idea = id ? props.current.ideas.find((i) => i.id === id) : undefined;
+      // A blend sits between its ideas, so it can't be moved by hand.
+      if (!idea || !idea.position || idea.blend) return false;
+      const pos = [...(v.shown.get(idea.id)?.pos ?? idea.position)] as Vec3;
+      v.grab = { id: idea.id, pos, original: [...idea.position] as Vec3, wasManual: idea.placement === "manual", sentAt: 0 };
+      v.drag = null;
+      canvas.style.cursor = "move";
+      setGrabbing(idea.title);
+      return true;
+    };
+
+    /** Moves the held point so it sits under the mouse, in the plane of the screen. */
+    const follow = (clientX: number, clientY: number) => {
+      const v = view.current;
+      const grab = v.grab;
+      const here = grab ? v.projected.get(grab.id) : undefined;
+      if (!grab || !here) return;
+      const rect = canvas.getBoundingClientRect();
+      const { cosY, sinY, cosP, sinP, scale, extent } = v.cam;
+      // Perspective makes a near point move further on screen for the same step.
+      const k = extent / (scale * here.f);
+      const dx1 = (clientX - rect.left - here.x) * k;
+      const dy2 = -(clientY - rect.top - here.y) * k;
+      // Undo the pitch, then the yaw, keeping the depth from the camera fixed.
+      const dy = dy2 * cosP;
+      const dz1 = -dy2 * sinP;
+      const d: Vec3 = [dx1 * cosY - dz1 * sinY, dy, dx1 * sinY + dz1 * cosY];
+      const axisCount = props.current.axes.length;
+      grab.pos = grab.pos.map((c, i) => (i < axisCount ? clamp(c + d[i]) : 0)) as Vec3;
+      here.x = clientX - rect.left;
+      here.y = clientY - rect.top;
+      const now = performance.now();
+      if (now - grab.sentAt > PLACE_EVERY_MS) {
+        grab.sentAt = now;
+        props.current.onPlace(grab.id, grab.pos.map((c) => Math.round(c * 10) / 10) as Vec3);
+      }
+    };
+
+    const putDown = (keep: boolean) => {
+      const v = view.current;
+      const grab = v.grab;
+      if (!grab) return;
+      v.grab = null;
+      setGrabbing(null);
+      canvas.style.cursor = "grab";
+      if (keep) {
+        const pos = grab.pos.map((c) => Math.round(c * 10) / 10) as Vec3;
+        v.pinned = { id: grab.id, pos, until: performance.now() + 2000 };
+        props.current.onPlace(grab.id, pos);
+      } else {
+        // Esc: back where it was, by hand or where the AI put it.
+        v.pinned = { id: grab.id, pos: grab.original, until: performance.now() + 2000 };
+        props.current.onPlace(grab.id, grab.wasManual ? grab.original : null);
+      }
+    };
+
+    const onDouble = (e: MouseEvent) => {
+      if (!view.current.grab) pickUp(e.clientX, e.clientY);
+    };
+    const onContext = (e: MouseEvent) => {
+      if (view.current.grab) {
+        e.preventDefault();
+        putDown(true);
+      } else if (pickUp(e.clientX, e.clientY)) {
+        e.preventDefault();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && view.current.grab) putDown(false);
+    };
+
     const onDown = (e: PointerEvent) => {
       if (e.shiftKey) e.preventDefault(); // no text selection on shift-click
       const v = view.current;
+      if (v.grab) {
+        // The click that puts a held point down doesn't rotate or select anything.
+        if (e.button === 0) putDown(true);
+        return;
+      }
+      if (e.button !== 0) return;
       v.drag = { x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch, moved: false };
       canvas.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
       const v = view.current;
+      if (v.grab) {
+        follow(e.clientX, e.clientY);
+        return;
+      }
       if (v.drag) {
         const dx = e.clientX - v.drag.x;
         const dy = e.clientY - v.drag.y;
@@ -474,8 +654,14 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("dblclick", onDouble);
+    canvas.addEventListener("contextmenu", onContext);
+    window.addEventListener("keydown", onKey);
 
     return () => {
+      canvas.removeEventListener("dblclick", onDouble);
+      canvas.removeEventListener("contextmenu", onContext);
+      window.removeEventListener("keydown", onKey);
       cancelAnimationFrame(frame);
       observer.disconnect();
       canvas.removeEventListener("pointerdown", onDown);
@@ -494,5 +680,14 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     }
   }, [mode]);
 
-  return <canvas ref={canvasRef} className="space-canvas" />;
+  return (
+    <>
+      <canvas ref={canvasRef} className="space-canvas" />
+      {grabbing && (
+        <div className="stage-note grab-note">
+          Moving <strong>{grabbing}</strong> · click to put it down · Esc to put it back
+        </div>
+      )}
+    </>
+  );
 }

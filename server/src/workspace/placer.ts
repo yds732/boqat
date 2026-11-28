@@ -25,6 +25,8 @@ export const SYSTEM_PROMPT = `You place ideas in a priority space for a team bra
 
 You get a project prompt, one to three priorities, and some ideas. Score every idea on every priority, in the order the priorities are listed, from -10 (does very poorly on that priority) to 10 (does very well). Judge each idea on its merits for the prompt, and score the ideas relative to each other so real differences show.
 
+Use the ends of the scale sparingly. Most ideas belong between -6 and 6. Give 8 or more (or -8 or less) only when an idea is clearly exceptional on that priority, and 10 or -10 almost never: only for an idea that could hardly do better or worse on it. Use decimals where they help.
+
 When an idea builds on one or more earlier ideas, you are given those ideas and their scores. Start from their scores (when there are several, from what combining them would give) and move only the priorities that the new features actually change, by an amount that matches how much they change.
 
 If reference ideas are listed, keep your scores consistent with theirs.
