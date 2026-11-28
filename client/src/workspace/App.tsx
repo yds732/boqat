@@ -17,6 +17,7 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
+import { SampleSection } from "./Samples";
 
 // Connects only once the page is listening (see App), so the state the server
 // sends straight after connecting can't arrive before anyone hears it.
@@ -124,7 +125,10 @@ export function App() {
           </span>
         </header>
 
-        <ProjectSection state={state} />
+        {/* Remount when the prompt is set or cleared elsewhere (another person, or a sample load), so the form follows it. */}
+        <ProjectSection key={state.prompt === "" ? "empty" : "set"} state={state} />
+
+        <SampleSection state={state} onSelect={(id) => select(id)} />
 
         {ready && selected && (
           <SelectedSection

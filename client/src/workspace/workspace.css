@@ -196,6 +196,20 @@ div.coords.muted { display: block; border: 0; background: none; font-size: 12px;
 }
 .join-card p { margin: 0 0 6px; }
 
+/* Sample data */
+.sample-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sample-people label, .sample-check { display: flex; align-items: baseline; gap: 8px; font-size: 13px; cursor: pointer; }
+.sample-people strong { font-weight: 600; flex: none; }
+.sample-results { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.sample-results p { margin: 0; }
+.sample-guesses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sample-guesses li { display: flex; flex-direction: column; gap: 2px; }
+.sample-guess-title { text-align: left; font-size: 13px; }
+.sample-guess-axes { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: 11px; }
+.guess-ok { color: var(--accent); }
+.guess-bad { color: var(--danger); }
+.sample-people input, .sample-check input { width: auto; flex: none; }
+.section select { width: 100%; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; padding: 8px 10px; color: inherit; font: inherit; }
 /* ---------- Links, several selected, inspirations view ---------- */
 
 .wide { width: 100%; }
