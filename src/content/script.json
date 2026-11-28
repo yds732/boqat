@@ -1,0 +1,17 @@
+{
+  "questions": [],
+  "stallLines": {
+    "safe": [],
+    "gettingThin": [],
+    "risky": [],
+    "desperate": []
+  },
+  "supervisorLines": {
+    "patienceLow": [],
+    "movesOn": [],
+    "caught": [],
+    "won": [],
+    "theWait": []
+  },
+  "questionCards": []
+}
