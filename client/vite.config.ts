@@ -15,6 +15,7 @@ export default defineConfig({
         screen: fileURLToPath(new URL("./screen.html", import.meta.url)),
         workspace: fileURLToPath(new URL("./workspace.html", import.meta.url)),
         wrapup: fileURLToPath(new URL("./wrapup.html", import.meta.url)),
+        map: fileURLToPath(new URL("./map.html", import.meta.url)),
       },
     },
   },
