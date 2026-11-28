@@ -4,7 +4,8 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { WsIdea } from "@idea-collider/shared/workspace";
-import { iterationsOf, lineage, tally, type IdeaMark, type NextStepTask, type Votes, type WrapUpWriting } from "@idea-collider/shared/summary";
+import { childrenOf, effectiveMark, tally, type MapCard, type Mark, type MindMapState } from "@idea-collider/shared/mindmap";
+import type { NextStepTask, WrapUpWriting } from "@idea-collider/shared/summary";
 import { DEFAULT_MODEL, hasCredentials, type PitchClient } from "../ai";
 import type { ProfanityCheck } from "../profanity";
 
@@ -12,10 +13,8 @@ export interface WriteRequest {
   prompt: string;
   axes: string[];
   ideas: WsIdea[];
-  /** Kept / dropped as the votes decided them. */
-  marks: Record<string, IdeaMark>;
-  votes: Votes;
-  finalId: string;
+  /** The map the group made: its centre is the main idea. */
+  map: MindMapState;
 }
 
 /** Resolves to the writing, or null if the AI couldn't write it. Never rejects. */
@@ -26,42 +25,41 @@ const MAX = { summary: 900, item: 300, taskTitle: 80, list: 6 } as const;
 
 export const SYSTEM_PROMPT = `You write the closing document for a team brainstorm in a tool called Idea Space.
 
-The team set a project prompt and up to three priorities, wrote ideas, built iterations on each other's ideas, and an AI placed every idea on the priorities from -10 to 10 (past 10 means it went further than the first round). At the end everyone voted each idea up or down (net votes above 0 = kept, below 0 = dropped) and the team picked one final idea.
+The team set a project prompt and priorities, wrote ideas in a 3D space, voted, and marked each idea Keep, Maybe or Dim. Then they organised the kept ideas into a mind map: one main idea in the centre, branches around it, with features, questions and notes. The map is their plan; follow its shape.
 
-Write what helps them take the final idea forward this week:
-- summary: 2 to 4 sentences on what the team explored, what the final idea is, and why it stands out on the priorities. Mention ideas it grew from or could borrow from when that helps.
-- questions: 3 to 5 open questions the team must answer next, specific to this idea, not generic.
-- hints: 3 to 5 short hints: directions worth trying, kept ideas that could fold in, risks to watch, a priority where it scores low and how to lift it.
-- tasks: 4 to 6 concrete tasks to flesh the idea out, in a sensible order. Fit them to the kind of challenge: for a design challenge, things like sketches, user journeys, prototypes and tests with real people; for an event, a plan, a venue, a trial run. Each has a short title and one sentence of detail.
+Write what helps them take the main idea forward this week:
+- summary: 2 to 4 sentences on what the team explored, what the main idea is, and how its branches fit together.
+- questions: 2 to 4 open questions the map doesn't already ask, specific to this idea.
+- hints: 3 to 5 short hints: risks to watch, kept or dimmed ideas worth folding in, a thin branch that needs work.
+- tasks: 4 to 6 concrete tasks in a sensible order, tied to the branches where you can. Each has a short title and one sentence of detail.
 
 Build on what the team actually wrote. Be concrete and kind, plain text, no emoji, no Markdown inside the strings.
 
 Reply with JSON only, no other text:
 {"summary": "...", "questions": ["..."], "hints": ["..."], "tasks": [{"title": "...", "detail": "..."}]}`;
 
-const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
+const byId = (req: WriteRequest) => new Map(req.ideas.map((i) => [i.id, i]));
 
-const scores = (idea: WsIdea, axes: string[]) =>
-  idea.position ? axes.map((a, i) => `${a} ${fmt(idea.position![i])}`).join(", ") : "not placed";
-
-const describe = (idea: WsIdea, axes: string[], votes: Votes = {}) => {
-  const t = tally(votes, idea.id);
-  const voted = t.up + t.down > 0 ? `, votes +${t.up} -${t.down}` : "";
-  return `"${idea.title}" by ${idea.authorName}${idea.details ? `: ${idea.details}` : ""} [${scores(idea, axes)}${voted}]`;
-};
+/** The map as an indented outline: "- [kind] Title: description (from ...)". */
+function outline(req: WriteRequest, parentId: string, depth: number): string[] {
+  const ideas = byId(req);
+  return childrenOf(req.map.cards, parentId).flatMap((c: MapCard) => {
+    const from = c.sourceIds.map((id) => ideas.get(id)).filter((i): i is WsIdea => !!i).map((i) => `"${i.title}" by ${i.authorName}`);
+    const line = `${"  ".repeat(depth)}- [${c.kind}] ${c.title}${c.description ? `: ${c.description}` : ""}${c.notes ? ` (notes: ${c.notes})` : ""}${from.length ? ` (from ${from.join(", ")})` : ""}`;
+    return [line, ...outline(req, c.id, depth + 1)];
+  });
+}
 
 export function userMessage(req: WriteRequest): string {
-  const final = req.ideas.find((i) => i.id === req.finalId)!;
-  const lines = [`Project prompt: ${req.prompt}`, `Priorities: ${req.axes.join(", ")}`, "", `Final idea: ${describe(final, req.axes, req.votes)}`];
-  const chain = lineage(req.ideas, final.id);
-  if (chain.length) lines.push(`It grew from: ${chain.map((i) => describe(i, req.axes)).join("; ")}`);
-  const its = iterationsOf(req.ideas, final.id);
-  if (its.length) lines.push(`Iterations built on it: ${its.map((i) => describe(i, req.axes)).join("; ")}`);
-  const group = (mark: IdeaMark) => req.ideas.filter((i) => i.id !== final.id && req.marks[i.id] === mark);
-  const kept = group("kept");
-  const dropped = group("dropped");
-  lines.push("", "Kept ideas:", ...(kept.length ? kept.map((i) => `- ${describe(i, req.axes, req.votes)}`) : ["- none"]));
-  lines.push("", "Dropped ideas:", ...(dropped.length ? dropped.map((i) => `- ${describe(i, req.axes, req.votes)}`) : ["- none"]));
+  const centre = req.map.cards.find((c) => c.id === req.map.centreId)!;
+  const lines = [`Project prompt: ${req.prompt}`, `Priorities: ${req.axes.join(", ") || "none"}`, "", `Main idea: ${centre.title}${centre.description ? `: ${centre.description}` : ""}`, "", "The map:", ...outline(req, centre.id, 1)];
+  const group = (m: Mark) => req.ideas.filter((i) => effectiveMark(req.map, i.id) === m);
+  const describe = (i: WsIdea) => {
+    const t = tally(req.map.votes, i.id);
+    return `- "${i.title}" by ${i.authorName}${i.details ? `: ${i.details}` : ""} [votes +${t.up} -${t.down}]`;
+  };
+  lines.push("", "Kept ideas:", ...(group("keep").map(describe).length ? group("keep").map(describe) : ["- none"]));
+  lines.push("", "Dimmed ideas:", ...(group("dim").map(describe).length ? group("dim").map(describe) : ["- none"]));
   return lines.join("\n");
 }
 
@@ -139,49 +137,38 @@ export async function createWrapUpWriterFromEnv(isProfane: ProfanityCheck): Prom
   return createWrapUpWriter({ client: new Anthropic(), isProfane, model: process.env.AI_MODEL });
 }
 
-/** Summary and next steps built from the ideas alone, for when there is no AI. */
+/** Summary and next steps built from the map alone, for when there is no AI. */
 export function templateWriting(req: WriteRequest): WrapUpWriting {
-  const final = req.ideas.find((i) => i.id === req.finalId)!;
-  const others = (mark: IdeaMark) => req.ideas.filter((i) => i.id !== final.id && req.marks[i.id] === mark);
-  const kept = others("kept");
-  const dropped = others("dropped");
-  const chain = lineage(req.ideas, final.id);
+  const centre = req.map.cards.find((c) => c.id === req.map.centreId)!;
+  const branches = childrenOf(req.map.cards, centre.id).filter((c) => c.kind !== "question");
+  const questionCards = req.map.cards.filter((c) => c.kind === "question").map((c) => c.title);
   const people = new Set(req.ideas.map((i) => i.authorName)).size;
+  const kept = req.ideas.filter((i) => effectiveMark(req.map, i.id) === "keep").length;
+  const dimmed = req.ideas.filter((i) => effectiveMark(req.map, i.id) === "dim");
 
-  // Estimated spots are only rough placeholders, so the template doesn't read anything into them.
-  const ranked = final.position && final.placement === "ai"
-    ? req.axes.map((axis, i) => ({ axis, score: final.position![i] })).sort((a, b) => b.score - a.score)
-    : [];
-  const best = ranked[0];
-  const worst = ranked.length > 1 ? ranked[ranked.length - 1] : undefined;
-
-  const summaryParts = [
-    `${people === 1 ? "One person" : `${people} people`} wrote ${req.ideas.length} ${req.ideas.length === 1 ? "idea" : "ideas"} for "${req.prompt}" and chose ${final.title} as the final idea.`,
-  ];
-  if (best) summaryParts.push(`It scores best on ${best.axis} (${fmt(best.score)})${worst ? ` and lowest on ${worst.axis} (${fmt(worst.score)})` : ""}.`);
-  if (chain.length) summaryParts.push(`It grew from ${chain.map((i) => i.title).join(", ")}.`);
-  const t = tally(req.votes, final.id);
-  if (t.up + t.down > 0) summaryParts.push(`It got ${t.up} up ${t.up === 1 ? "vote" : "votes"} and ${t.down} down.`);
-  if (kept.length) summaryParts.push(`${kept.length} other ${kept.length === 1 ? "idea was" : "ideas were"} voted up and kept as material to borrow from.`);
+  const summary = [
+    `${people === 1 ? "One person" : `${people} people`} wrote ${req.ideas.length} ${req.ideas.length === 1 ? "idea" : "ideas"} for "${req.prompt}", kept ${kept}, and built them into a map around ${centre.title}.`,
+    branches.length ? `It branches into ${branches.map((b) => b.title).join(", ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const questions = [
-    `Who exactly is ${final.title} for, and what are they doing right before they would use it?`,
-    `What is the smallest version of ${final.title} you could try this week?`,
-    ...(worst ? [`It scores lowest on ${worst.axis}. What would raise that without losing ${best!.axis}?`] : []),
-    `How will you know it worked? Pick one thing you can measure or observe.`,
-  ];
+    ...questionCards,
+    `Who exactly is ${centre.title} for, and what are they doing right before they would use it?`,
+    `What is the smallest version of ${centre.title} you could try this week?`,
+  ].slice(0, MAX.list);
+  const thin = branches.filter((b) => childrenOf(req.map.cards, b.id).length === 0);
   const hints = [
-    ...(kept.length ? [`Look at the kept ideas (${kept.slice(0, 3).map((i) => i.title).join(", ")}) for features to fold in.`] : []),
-    ...(dropped.length ? [`Check the dropped ideas once more: a detail from ${dropped[0].title} might still be worth borrowing.`] : []),
-    `Write down the riskiest assumption behind ${final.title} and test that first.`,
-    `Build a new iteration in the Idea Space after each test, and watch where it moves on the priorities.`,
+    ...(thin.length ? [`${thin.map((b) => b.title).join(", ")} ${thin.length === 1 ? "has" : "have"} nothing under ${thin.length === 1 ? "it" : "them"} yet: worth a few minutes each.`] : []),
+    ...(dimmed.length ? [`Look once more at the dimmed ideas: a detail from ${dimmed[0].title} might still be worth borrowing.`] : []),
+    `Write down the riskiest assumption behind ${centre.title} and test that first.`,
   ];
   const tasks: NextStepTask[] = [
-    { title: "Write the pitch", detail: `One paragraph: the problem, who has it, and how ${final.title} solves it.` },
-    { title: "Map the journey", detail: "Sketch the steps someone goes through, from first hearing about it to finishing." },
+    { title: "Write the pitch", detail: `One paragraph: the problem, who has it, and how ${centre.title} solves it.` },
+    ...branches.slice(0, 3).map((b) => ({ title: `Flesh out ${b.title}`.slice(0, MAX.taskTitle), detail: "Turn this branch into two or three concrete steps with an owner each." })),
     { title: "Make a rough prototype", detail: "Paper, slides or a mock-up: just enough for someone to react to." },
     { title: "Test with three people", detail: "Watch them use the prototype and note where they hesitate." },
-    { title: "Iterate and re-score", detail: `Add what you learn as an iteration and see how it shifts on ${req.axes.join(", ")}.` },
   ];
-  return { summary: summaryParts.join(" "), questions, hints, tasks };
+  return { summary, questions, hints, tasks };
 }

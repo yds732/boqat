@@ -1,78 +1,80 @@
 import { describe, expect, it, vi } from "vitest";
-import { iterationsOf, lineage, marksFromVotes, tally, topVoted, wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
+import { iterationsOf, lineage, wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
 import type { PitchClient } from "../ai";
+import { MindMap } from "../mindmap/mindmap";
 import { Workspace } from "../workspace/workspace";
 import { WrapUp } from "./wrapup";
-import { createWrapUpWriter, parseWriting, templateWriting, type WrapUpWriter } from "./writer";
+import { createWrapUpWriter, parseWriting, templateWriting, type WrapUpWriter, type WriteRequest } from "./writer";
 
 const clean = () => false;
 
 function setup(writer: WrapUpWriter | null = null) {
   let wrapUp: WrapUp | undefined;
-  const ws = new Workspace({ placer: null, isProfane: clean, onChange: () => wrapUp?.sync() });
+  let map: MindMap | undefined;
+  const ws = new Workspace({
+    placer: null,
+    isProfane: clean,
+    onChange: () => {
+      map?.sync();
+      wrapUp?.sync();
+    },
+  });
   const ann = ws.join("Ann").userId;
   const bo = ws.join("Bo").userId;
   ws.setup("Make Week 5 less miserable", ["Cost", "Fun"]);
+  map = new MindMap({ workspace: () => ws.state(), writer: null, onChange: () => wrapUp?.sync() });
   const states: WrapUpState[] = [];
-  wrapUp = new WrapUp({ workspace: () => ws.state(), writer, onChange: (s) => states.push(s) });
+  wrapUp = new WrapUp({ workspace: () => ws.state(), map: () => map!.state(), writer, onChange: (s) => states.push(s) });
   const add = (user: string, title: string, details = "") => {
     const res = ws.add(user, title, details);
     if (!res.ok || !res.id) throw new Error("add failed");
     return res.id;
   };
-  return { ws, wrapUp, ann, bo, add, states };
+  /** Laundry rave (kept, centre) ← Laundry rave with snacks (kept); Snack swap dimmed; a question card. */
+  const ready = async () => {
+    const a = add(ann, "Laundry rave", "Dance while it spins.");
+    const b = add(bo, "Snack swap");
+    const c = ws.iterate(bo, [a], "Laundry rave with snacks", "Bring the snack swap.");
+    if (!c.ok || !c.id) throw new Error("iterate failed");
+    map!.vote(a, "v1", 1);
+    map!.vote(a, "v2", 1);
+    map!.vote(b, "v1", -1);
+    map!.mark(c.id, "keep");
+    map!.build();
+    await map!.settled();
+    const centre = map!.state().centreId!;
+    map!.add({ parentId: centre, title: "Which room?", kind: "question" }, ann);
+    map!.ready({ ready: true });
+    return { a, b, c: c.id, centre };
+  };
+  return { ws, map, wrapUp, ann, bo, add, states, ready };
 }
 
 const AI_WRITING: WrapUpWriting = {
   summary: "The group explored cheap ways to have fun.",
-  questions: ["Which room?"],
+  questions: ["Which porters to ask?"],
   hints: ["Borrow the snacks idea."],
   tasks: [{ title: "Book a room", detail: "Ask the porters for the bar." }],
 };
 
 describe("WrapUp", () => {
-  it("counts one vote per person, and the votes decide kept and dropped", () => {
-    const { ws, wrapUp, ann, bo, add } = setup();
-    const a = add(ann, "Laundry rave");
-    const b = add(bo, "Snack swap");
-    wrapUp.vote(a, "v1", 1);
-    wrapUp.vote(a, "v1", 1); // the same vote twice still counts once
-    wrapUp.vote(a, "v2", 1);
-    wrapUp.vote(b, "v1", -1);
-    wrapUp.vote(b, "v2", 1);
-    wrapUp.vote(b, "v2", -1); // switching flips it
-    const st = wrapUp.state();
-    expect(tally(st.votes, a)).toEqual({ up: 2, down: 0, net: 2 });
-    expect(tally(st.votes, b)).toEqual({ up: 0, down: 2, net: -2 });
-    const ids = ws.state().ideas.map((i) => i.id);
-    expect(marksFromVotes(st.votes, ids)).toEqual({ [a]: "kept", [b]: "dropped" });
-    expect(topVoted(st.votes, ids)).toBe(a);
-    // Taking a vote back.
-    wrapUp.vote(a, "v1", 0);
-    wrapUp.vote(a, "v2", 0);
-    expect(wrapUp.state().votes[a]).toBeUndefined();
-    // The final idea counts as kept even when it's voted down.
-    wrapUp.final(b);
-    expect(marksFromVotes(wrapUp.state().votes, ids, b)[b]).toBe("kept");
-    expect(wrapUp.vote("nope", "v1", 1).ok).toBe(false);
-    expect(wrapUp.vote(a, "", 1).ok).toBe(false);
-    expect(wrapUp.vote(a, "v1", 2).ok).toBe(false);
-  });
-
-  it("needs a final idea before writing", () => {
-    const { wrapUp } = setup();
+  it("waits for the map to be ready", async () => {
+    const { wrapUp, map, ready } = setup();
+    expect(wrapUp.write()).toEqual({ ok: false, error: "Finish the map first." });
+    await ready();
+    map.ready({ ready: false });
     expect(wrapUp.write().ok).toBe(false);
   });
 
   it("writes with the AI when it answers, and with the template when it doesn't", async () => {
     const writer = vi.fn<WrapUpWriter>(async () => AI_WRITING);
-    const { wrapUp, ann, add } = setup(writer);
-    const a = add(ann, "Laundry rave");
-    wrapUp.final(a);
+    const { wrapUp, ready } = setup(writer);
+    const { centre } = await ready();
     wrapUp.write();
     expect(wrapUp.state().writing).toBe(true);
     await wrapUp.settled();
-    expect(wrapUp.state().doc).toMatchObject({ finalId: a, by: "ai", writing: AI_WRITING });
+    expect(wrapUp.state().doc).toMatchObject({ finalId: centre, by: "ai", writing: AI_WRITING });
+    expect(writer.mock.calls[0][0].map.centreId).toBe(centre);
 
     writer.mockResolvedValueOnce(null);
     wrapUp.write();
@@ -81,46 +83,35 @@ describe("WrapUp", () => {
     expect(wrapUp.state().doc?.writing.tasks.length).toBeGreaterThan(0);
   });
 
-  it("uses the template with no AI at all", async () => {
-    const { wrapUp, ann, add } = setup(null);
-    wrapUp.final(add(ann, "Laundry rave"));
+  it("drops the document on a new project", async () => {
+    const { ws, wrapUp, ready } = setup();
+    await ready();
     wrapUp.write();
     await wrapUp.settled();
-    expect(wrapUp.state().doc?.by).toBe("template");
-  });
-
-  it("forgets votes for removed ideas and starts fresh on a new project", () => {
-    const { ws, wrapUp, ann, add } = setup();
-    const a = add(ann, "Laundry rave");
-    wrapUp.vote(a, "v1", 1);
-    wrapUp.final(a);
     ws.reset();
-    expect(wrapUp.state().votes).toEqual({});
-    expect(wrapUp.state().finalId).toBeNull();
+    expect(wrapUp.state().doc).toBeNull();
   });
 });
 
 describe("the document", () => {
-  it("lists the final idea, its lineage, kept and dropped ideas", async () => {
-    const { ws, wrapUp, ann, bo, add } = setup(async () => AI_WRITING);
-    const a = add(ann, "Laundry rave", "Dance while it spins.");
-    const b = add(bo, "Snack swap");
-    const c = ws.iterate(bo, [a], "Laundry rave with snacks", "Bring the snack swap.");
-    if (!c.ok || !c.id) throw new Error("iterate failed");
-    wrapUp.final(c.id);
-    wrapUp.vote(b, "v1", -1);
-    wrapUp.vote(c.id, "v1", 1);
+  it("follows the map: main idea, branches, open questions, decisions", async () => {
+    const { wrapUp, ready } = setup(async () => AI_WRITING);
+    await ready();
     wrapUp.write();
     await wrapUp.settled();
     const md = wrapUpMarkdown(wrapUp.state(), Date.UTC(2026, 10, 28));
     expect(md).toContain("# Make Week 5 less miserable");
-    expect(md).toContain("### Laundry rave with snacks");
-    expect(md).toContain("**Grew from:** Laundry rave (Ann)");
-    expect(md).toContain("- **Votes:** ▲ 1 ▼ 0");
-    expect(md).toContain("## Kept by vote (0)");
-    expect(md).toContain("## Dropped by vote (1)");
+    expect(md).toContain("## Main idea\n\n### Laundry rave");
+    expect(md).toContain("## Key branches");
+    expect(md).toContain("### 💡 Laundry rave with snacks");
+    expect(md).toContain("from *Laundry rave with snacks*, Bo");
+    expect(md).toContain("## Open questions");
+    expect(md).toContain("- Which room?");
+    expect(md).toContain("- Which porters to ask? _(suggested)_");
+    expect(md).toContain("## Decisions");
+    expect(md).toContain("Laundry rave with snacks (Bo) · ▲ 0 ▼ 0 · set by hand");
+    expect(md).toContain("**Dimmed:** Snack swap (Bo) · ▲ 0 ▼ 1");
     expect(md).toContain("- [ ] **Book a room**: Ask the porters for the bar.");
-    expect(md).toContain("## Not decided (1)");
     expect(md).toContain("written by Claude");
   });
 });
@@ -143,19 +134,18 @@ describe("lineage", () => {
 });
 
 describe("writer", () => {
-  const req = () => {
-    const { ws, ann, add } = setup();
-    const a = add(ann, "Laundry rave", "Dance while it spins.");
-    return { prompt: "Make Week 5 less miserable", axes: ["Cost", "Fun"], ideas: ws.state().ideas, marks: {}, votes: { [a]: { v1: 1 as const } }, finalId: a };
+  const req = async (): Promise<WriteRequest> => {
+    const { ws, map, ready } = setup();
+    await ready();
+    const st = ws.state();
+    return { prompt: st.prompt, axes: st.axes, ideas: st.ideas, map: map.state() };
   };
 
-  it("builds a template that mentions the final idea", () => {
-    const w = templateWriting(req());
+  it("builds a template from the map", async () => {
+    const w = templateWriting(await req());
     expect(w.summary).toContain("Laundry rave");
-    // Without the AI the spot is only an estimate, so the template doesn't rank the priorities.
-    expect(w.summary).not.toContain("scores best");
-    expect(w.questions.length).toBeGreaterThanOrEqual(3);
-    expect(w.tasks.length).toBeGreaterThanOrEqual(4);
+    expect(w.questions[0]).toBe("Which room?");
+    expect(w.tasks.some((t) => t.title.includes("Laundry rave with snacks"))).toBe(true);
   });
 
   it("parses the model's JSON and rejects junk or profanity", () => {
@@ -166,21 +156,24 @@ describe("writer", () => {
     expect(parseWriting(json, (t) => t.includes("porters"))).toBeNull();
   });
 
-  it("calls the API with the expected settings and returns null on refusal or error", async () => {
+  it("calls the API with the map and the expected settings, and returns null on refusal or error", async () => {
     const create = vi.fn(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(AI_WRITING) }] }));
     const client = { beta: { messages: { create } } } as unknown as PitchClient;
     const writer = createWrapUpWriter({ client, isProfane: clean });
-    expect(await writer(req())).toEqual(AI_WRITING);
+    const r = await req();
+    expect(await writer(r)).toEqual(AI_WRITING);
     const [body, options] = create.mock.calls[0] as unknown as [Record<string, unknown>, Record<string, unknown>];
     expect(body.model).toBe("claude-opus-5-5");
     expect(body.output_config).toEqual({ effort: "high" });
     expect(body).not.toHaveProperty("thinking");
     expect(options.maxRetries).toBe(0);
-    expect((body.messages as Array<{ content: string }>)[0].content).toContain("Final idea: \"Laundry rave\" by Ann");
+    const content = (body.messages as Array<{ content: string }>)[0].content;
+    expect(content).toContain("Main idea: Laundry rave");
+    expect(content).toContain("  - [question] Which room?");
 
     create.mockResolvedValueOnce({ stop_reason: "refusal", content: [] } as never);
-    expect(await writer(req())).toBeNull();
+    expect(await writer(r)).toBeNull();
     create.mockRejectedValueOnce(new Error("offline"));
-    expect(await writer(req())).toBeNull();
+    expect(await writer(r)).toBeNull();
   });
 });

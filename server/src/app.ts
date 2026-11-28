@@ -117,7 +117,10 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   mindMap = new MindMap({
     workspace: () => workspace.state(),
     writer: opts.starterWriter ?? null,
-    onChange: (state) => mindMapNsp.emit("mm:state", state),
+    onChange: (state) => {
+      mindMapNsp.emit("mm:state", state);
+      wrapUp?.sync();
+    },
     file: path.join(opts.dataDir, "mindmap.json"),
   });
   attachMindMap(mindMapNsp, mindMap);
@@ -126,6 +129,7 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   const wrapUpNsp: WrapUpNamespace = io.of("/wrapup");
   wrapUp = new WrapUp({
     workspace: () => workspace.state(),
+    map: () => mindMap!.state(),
     writer: opts.wrapUpWriter ?? null,
     onChange: (state) => wrapUpNsp.emit("wu:state", state),
     file: path.join(opts.dataDir, "wrapup.json"),

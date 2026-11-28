@@ -1,15 +1,11 @@
-// The contract for the wrap-up: the end of an Idea Space session. Everyone
-// votes each idea up or down (net above 0 = kept, below 0 = dropped), the group
-// picks one final idea, and gets a master document: a summary, the final idea
-// in full, and next steps for it.
-// Socket.IO namespace: /wrapup. The document as Markdown: GET /api/wrapup.md
+// The contract for the wrap-up: the end of an Idea Space session. Once the
+// group ticks "Map is ready" on the Organise page, the wrap-up writes the
+// master document from the map: the main idea (the map's centre), its
+// branches, open questions, decisions (Keep / Maybe / Dim with votes), and
+// next steps. Socket.IO namespace: /wrapup. The document as Markdown: GET /api/wrapup.md
 
 import type { WorkspaceState, WsIdea } from "./workspace";
-
-export type IdeaMark = "kept" | "dropped";
-export type Vote = 1 | -1;
-/** Votes per idea: voter id → +1 or -1. */
-export type Votes = Record<string, Record<string, Vote>>;
+import { KIND_ICONS, childrenOf, effectiveMark, tally, type MapCard, type Mark, type MindMapState } from "./mindmap";
 
 export interface NextStepTask {
   title: string;
@@ -29,9 +25,9 @@ export interface WrapUpWriting {
 }
 
 export interface WrapUpDoc {
-  /** The final idea this document was written for. */
+  /** The map's centre card when this was written. */
   finalId: string;
-  /** "ai" = written by Claude; "template" = no AI was available, so it was built from the data. */
+  /** "ai" = written by Claude; "template" = no AI was available, so it was built from the map. */
   by: "ai" | "template";
   writing: WrapUpWriting;
   createdAt: number;
@@ -39,22 +35,18 @@ export interface WrapUpDoc {
 
 export interface WrapUpState {
   workspace: WorkspaceState;
-  votes: Votes;
-  finalId: string | null;
+  /** The Organise stage's map, which shapes the document. */
+  map: MindMapState;
   /** True while the document is being written. */
   writing: boolean;
-  /** The latest document, or null until one is written. Stale once the final idea changes. */
+  /** The latest document, or null until one is written. */
   doc: WrapUpDoc | null;
 }
 
 export type WuAck = { ok: true } | { ok: false; error: string };
 
 export interface WuClientEvents {
-  /** Votes an idea up (1) or down (-1); 0 takes the vote back. voterId is the person's Idea Space user id. */
-  "wu:vote": (payload: { ideaId: string; voterId: string; vote: Vote | 0 }, ack: (res: WuAck) => void) => void;
-  /** Picks the final idea, or null to clear it. */
-  "wu:final": (payload: { ideaId: string | null }, ack: (res: WuAck) => void) => void;
-  /** Writes the document for the final idea. Falls back to the template without AI. */
+  /** Writes the document from the map. Refused until the map is ready. */
   "wu:write": (ack: (res: WuAck) => void) => void;
 }
 
@@ -65,42 +57,6 @@ export interface WuServerEvents {
 export const wrapUpMarkdownPath = "/api/wrapup.md";
 
 // ---------- Helpers both sides use ----------
-
-export interface Tally {
-  up: number;
-  down: number;
-  net: number;
-}
-
-export function tally(votes: Votes, ideaId: string): Tally {
-  const values = Object.values(votes[ideaId] ?? {});
-  const up = values.filter((v) => v === 1).length;
-  const down = values.length - up;
-  return { up, down, net: up - down };
-}
-
-/** Net votes above 0 = kept, below 0 = dropped, no entry = undecided. The final idea is always kept. */
-export function marksFromVotes(votes: Votes, ideaIds: string[], finalId: string | null = null): Record<string, IdeaMark> {
-  const marks: Record<string, IdeaMark> = {};
-  for (const id of ideaIds) {
-    const { net } = tally(votes, id);
-    if (net > 0) marks[id] = "kept";
-    else if (net < 0) marks[id] = "dropped";
-  }
-  if (finalId && ideaIds.includes(finalId)) marks[finalId] = "kept";
-  return marks;
-}
-
-/** The idea with the highest net votes (most up votes breaks ties), or null if none is above 0. */
-export function topVoted(votes: Votes, ideaIds: string[]): string | null {
-  let best: { id: string; t: Tally } | null = null;
-  for (const id of ideaIds) {
-    const t = tally(votes, id);
-    if (t.net <= 0) continue;
-    if (!best || t.net > best.t.net || (t.net === best.t.net && t.up > best.t.up)) best = { id, t };
-  }
-  return best?.id ?? null;
-}
 
 /**
  * Every idea this one grew from: its inspirations, theirs, and so on back, oldest first.
@@ -127,65 +83,87 @@ export function lineage(ideas: WsIdea[], id: string): WsIdea[] {
 /** Ideas that built directly on this one. */
 export const iterationsOf = (ideas: WsIdea[], id: string): WsIdea[] => ideas.filter((i) => i.parentIds.includes(id));
 
-const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
-
-const scoreLine = (idea: WsIdea, axes: string[]): string =>
-  idea.position ? axes.map((a, i) => `${a} ${fmt(idea.position![i])}`).join(" · ") : "not placed yet";
-
-const voteLine = (t: Tally) => `▲ ${t.up} ▼ ${t.down}`;
-
-const ideaBullet = (idea: WsIdea, axes: string[], votes: Votes): string => {
-  const details = idea.details ? ` ${idea.details}` : "";
-  return `- **${idea.title}** (${idea.authorName}).${details} _${scoreLine(idea, axes)} · ${voteLine(tally(votes, idea.id))}_`;
+const voteLine = (map: MindMapState, id: string) => {
+  const t = tally(map.votes, id);
+  return `▲ ${t.up} ▼ ${t.down}`;
 };
 
-/** The master document as Markdown. */
+/** "from *Laundry rave*, Sam" for a card's source ideas, or "". */
+export function credit(card: MapCard, ideas: WsIdea[]): string {
+  const from = card.sourceIds.map((id) => ideas.find((i) => i.id === id)).filter((i): i is WsIdea => !!i);
+  return from.length ? `from ${from.map((i) => `*${i.title}*, ${i.authorName}`).join("; ")}` : "";
+}
+
+const MARK_HEADING: Record<Mark, string> = { keep: "Kept", maybe: "Maybe", dim: "Dimmed" };
+
+/** The master document as Markdown, shaped by the map. */
 export function wrapUpMarkdown(state: WrapUpState, now = Date.now()): string {
-  const { workspace: ws, votes } = state;
-  const marks = marksFromVotes(votes, ws.ideas.map((i) => i.id), state.finalId);
-  const bullet = (i: WsIdea) => ideaBullet(i, ws.axes, votes);
-  const final = ws.ideas.find((i) => i.id === state.finalId) ?? null;
-  const kept = ws.ideas.filter((i) => marks[i.id] === "kept" && i.id !== state.finalId);
-  const dropped = ws.ideas.filter((i) => marks[i.id] === "dropped");
-  const undecided = ws.ideas.filter((i) => !marks[i.id] && i.id !== state.finalId);
+  const { workspace: ws, map } = state;
+  const cards = map.cards;
+  const centre = cards.find((c) => c.id === map.centreId) ?? null;
   const people = [...new Set(ws.ideas.map((i) => i.authorName))];
-  const doc = state.doc && state.doc.finalId === state.finalId ? state.doc : null;
+  const doc = state.doc && state.doc.finalId === map.centreId ? state.doc : null;
+  const cite = (c: MapCard) => credit(c, ws.ideas);
 
   const out: string[] = [];
   out.push(`# ${ws.prompt || "Idea Space"}`, "");
   out.push(`_Wrapped up ${new Date(now).toISOString().slice(0, 10)} · ${ws.ideas.length} ideas from ${people.length} ${people.length === 1 ? "person" : "people"}_`, "");
-  if (ws.axes.length) out.push(`**Priorities:** ${ws.axes.join(", ")} (scored -10 to 10; beyond 10 means it went further than the first round)`, "");
-
+  if (ws.axes.length) out.push(`**Priorities:** ${ws.axes.join(", ")}`, "");
   if (doc) out.push("## Summary", "", doc.writing.summary, "");
 
-  out.push("## Final idea", "");
-  if (final) {
-    out.push(`### ${final.title}`, "", final.details || "_No details written._", "");
-    out.push(`- **By:** ${final.authorName}`);
-    out.push(`- **Scores:** ${scoreLine(final, ws.axes)}`);
-    out.push(`- **Votes:** ${voteLine(tally(votes, final.id))}`);
-    const chain = lineage(ws.ideas, final.id);
-    if (chain.length) out.push(`- **Grew from:** ${chain.map((i) => `${i.title} (${i.authorName})`).join(", ")}`);
-    const its = iterationsOf(ws.ideas, final.id);
-    if (its.length) out.push(`- **Built on by:** ${its.map((i) => `${i.title} (${i.authorName})`).join(", ")}`);
-    out.push("");
+  out.push("## Main idea", "");
+  if (centre) {
+    out.push(`### ${centre.title}`, "");
+    if (centre.description) out.push(centre.description, "");
+    if (centre.notes) out.push(`> ${centre.notes.replace(/\n/g, "\n> ")}`, "");
+    if (cite(centre)) out.push(`_${cite(centre)}_`, "");
   } else {
-    out.push("_No final idea picked yet._", "");
+    out.push("_The map isn't built yet._", "");
   }
 
-  if (doc) {
-    out.push("## Next steps", "");
-    if (doc.writing.questions.length) out.push("### Questions to answer", "", ...doc.writing.questions.map((q) => `- ${q}`), "");
-    if (doc.writing.hints.length) out.push("### Hints", "", ...doc.writing.hints.map((h) => `- ${h}`), "");
-    if (doc.writing.tasks.length) {
-      out.push("### Tasks", "", ...doc.writing.tasks.map((t) => `- [ ] **${t.title}**: ${t.detail}`), "");
+  const bullets = (parentId: string, depth: number): string[] =>
+    childrenOf(cards, parentId).flatMap((c) => {
+      const text = [`**${c.title}**`, c.description ? `: ${c.description}` : "", cite(c) ? ` _(${cite(c)})_` : ""].join("");
+      return [`${"  ".repeat(depth)}- ${KIND_ICONS[c.kind]} ${text}`, ...bullets(c.id, depth + 1)];
+    });
+  const branches = centre ? childrenOf(cards, centre.id).filter((c) => c.kind !== "question") : [];
+  if (branches.length) {
+    out.push("## Key branches", "");
+    for (const b of branches) {
+      out.push(`### ${KIND_ICONS[b.kind]} ${b.title}`, "");
+      if (b.description) out.push(b.description, "");
+      if (cite(b)) out.push(`_${cite(b)}_`, "");
+      const sub = bullets(b.id, 0);
+      if (sub.length) out.push(...sub, "");
     }
   }
 
-  out.push(`## Kept by vote (${kept.length})`, "", ...(kept.length ? kept.map(bullet) : ["_None._"]), "");
-  out.push(`## Dropped by vote (${dropped.length})`, "", ...(dropped.length ? dropped.map(bullet) : ["_None._"]), "");
-  if (undecided.length) out.push(`## Not decided (${undecided.length})`, "", ...undecided.map(bullet), "");
+  const questions = cards.filter((c) => c.kind === "question");
+  if (questions.length || doc?.writing.questions.length) {
+    out.push("## Open questions", "");
+    for (const q of questions) {
+      const parent = cards.find((c) => c.id === q.parentId);
+      out.push(`- ${q.title}${parent && parent.id !== map.centreId ? ` _(${parent.title})_` : ""}`);
+    }
+    for (const q of doc?.writing.questions ?? []) out.push(`- ${q} _(suggested)_`);
+    out.push("");
+  }
+
+  out.push("## Decisions", "");
+  for (const m of ["keep", "maybe", "dim"] as Mark[]) {
+    const ideas = ws.ideas.filter((i) => effectiveMark(map, i.id) === m);
+    if (!ideas.length) continue;
+    const items = ideas.map((i) => `${i.title} (${i.authorName}) · ${voteLine(map, i.id)}${map.marks[i.id]?.override ? " · set by hand" : ""}`);
+    out.push(`- **${MARK_HEADING[m]}:** ${items.join("; ")}`);
+  }
+  out.push("");
+
+  if (doc && (doc.writing.hints.length || doc.writing.tasks.length)) {
+    out.push("## Next steps", "");
+    if (doc.writing.tasks.length) out.push(...doc.writing.tasks.map((t) => `- [ ] **${t.title}**: ${t.detail}`), "");
+    if (doc.writing.hints.length) out.push("### Hints", "", ...doc.writing.hints.map((h) => `- ${h}`), "");
+  }
   if (people.length) out.push("## Contributors", "", people.join(", "), "");
-  if (doc) out.push(`---`, "", doc.by === "ai" ? "_Summary and next steps written by Claude._" : "_Summary and next steps from a template (no AI was available)._", "");
+  if (doc) out.push("---", "", doc.by === "ai" ? "_Summary and next steps written by Claude._" : "_Summary and next steps from a template (no AI was available)._", "");
   return out.join("\n");
 }
