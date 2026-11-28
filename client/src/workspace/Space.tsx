@@ -4,6 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
+import { drawBoxedLabel, drawRadius, labelAlpha, shortTitle, type TitleMode } from "./labels";
 
 export type ViewMode = "3d" | "2d";
 
@@ -11,6 +12,8 @@ interface Props {
   axes: string[];
   ideas: WsIdea[];
   mode: ViewMode;
+  /** "less" shows only the titles near the mouse; "all" shows every title. */
+  titles: TitleMode;
   selectedIds: string[];
   /** When set, everything outside it is greyed out (an idea and what inspired it). */
   focus: Set<string> | null;
@@ -52,10 +55,10 @@ const COLORS = {
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
-export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover }: Props) {
+export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover });
-  props.current = { axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover };
+  const props = useRef({ axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover });
+  props.current = { axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover };
 
   const view = useRef({
     yaw: DEFAULT_YAW,
@@ -65,6 +68,8 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     shown: new Map<string, { pos: Vec3; born: number }>(),
     projected: new Map<string, { x: number; y: number }>(),
     hoverId: null as string | null,
+    /** The mouse in canvas pixels, or null when it is off the canvas or dragging. */
+    mouse: null as { x: number; y: number } | null,
     drag: null as { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null,
   });
 
@@ -90,7 +95,7 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
 
     const draw = (now: number) => {
       const v = view.current;
-      const { axes, ideas, mode, selectedIds, focus, tray } = props.current;
+      const { axes, ideas, mode, titles, selectedIds, focus, tray } = props.current;
       // With two or more ideas selected, the rest grey out until you hover over one.
       const picking = focus === null && selectedIds.length >= 2;
       const lit = (id: string) => {
@@ -309,6 +314,8 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
         ghost = project(centre);
       }
 
+      if (titles === "less" && v.mouse) drawRadius(ctx, v.mouse);
+
       // Points, far ones first so near ones sit on top.
       const drawn = placed
         .map((idea) => ({ idea, p: project(v.shown.get(idea.id)!.pos), born: v.shown.get(idea.id)!.born }))
@@ -377,11 +384,13 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
           ctx.fill();
         }
 
-        ctx.font = `${active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
-        ctx.textAlign = "left";
-        ctx.fillStyle = `rgba(${COLORS.text}, ${(active ? 1 : 0.86) * alpha * grow})`;
-        const label = `${idea.final ? "★ " : ""}${idea.title}`;
-        ctx.fillText(label.length > 28 ? `${label.slice(0, 27)}…` : label, p.x + (idea.final ? 15 : 9), p.y + 4);
+        const show = labelAlpha(titles, p, v.mouse, active || trayIndex >= 0);
+        if (show > 0) {
+          ctx.font = `${active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
+          const label = shortTitle(`${idea.final ? "★ " : ""}${idea.title}`);
+          const labelX = p.x + (idea.final ? 17 : 11);
+          drawBoxedLabel(ctx, label, labelX, p.y + 4, COLORS.text, (active ? 1 : 0.86) * alpha * grow * show);
+        }
       }
 
       if (ghost) {
@@ -445,8 +454,11 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
           v.yaw = v.drag.yaw + dx * 0.008;
           v.pitch = Math.max(-1.45, Math.min(1.45, v.drag.pitch + dy * 0.008));
         }
+        if (v.drag.moved) v.mouse = null;
         return;
       }
+      const rect = canvas.getBoundingClientRect();
+      v.mouse = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       const hit = pick(e.clientX, e.clientY);
       v.hoverId = hit.id;
       canvas.style.cursor = hit.id ? "pointer" : "grab";
@@ -461,6 +473,7 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     };
     const onLeave = () => {
       view.current.hoverId = null;
+      view.current.mouse = null;
       props.current.onHover(null);
     };
     const onWheel = (e: WheelEvent) => {

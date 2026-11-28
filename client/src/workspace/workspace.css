@@ -159,6 +159,7 @@ div.coords.muted { display: block; border: 0; background: none; font-size: 12px;
   justify-content: space-between; gap: 16px; z-index: 2; pointer-events: none;
 }
 .stage-prompt { display: flex; flex-direction: column; gap: 2px; max-width: 60%; font-size: 15px; font-weight: 500; }
+.stage-controls { display: flex; gap: 8px; }
 .eyebrow { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .segmented {
   pointer-events: auto; display: flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--panel);

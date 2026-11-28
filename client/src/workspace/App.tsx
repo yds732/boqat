@@ -18,6 +18,7 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
+import type { TitleMode } from "./labels";
 import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
 
@@ -51,6 +52,7 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [user, setUser] = useState<{ userId: string; name: string } | null>(null);
   const [mode, setMode] = useState<ViewMode>("3d");
+  const [titles, setTitles] = useState<TitleMode>("less");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** The idea whose inspirations are shown, with everything else greyed out. */
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -205,13 +207,23 @@ export function App() {
             <span className="eyebrow">Prompt</span>
             <span>{state.prompt || "No prompt yet"}</span>
           </div>
-          <div className="segmented" role="group" aria-label="View">
-            <button className={mode === "3d" ? "on" : ""} onClick={() => setMode("3d")}>
-              3D
-            </button>
-            <button className={mode === "2d" ? "on" : ""} onClick={() => setMode("2d")}>
-              2D
-            </button>
+          <div className="stage-controls">
+            <div className="segmented" role="group" aria-label="Idea titles">
+              <button className={titles === "less" ? "on" : ""} onClick={() => setTitles("less")}>
+                See less
+              </button>
+              <button className={titles === "all" ? "on" : ""} onClick={() => setTitles("all")}>
+                See all
+              </button>
+            </div>
+            <div className="segmented" role="group" aria-label="View">
+              <button className={mode === "3d" ? "on" : ""} onClick={() => setMode("3d")}>
+                3D
+              </button>
+              <button className={mode === "2d" ? "on" : ""} onClick={() => setMode("2d")}>
+                2D
+              </button>
+            </div>
           </div>
         </div>
 
@@ -219,6 +231,7 @@ export function App() {
           axes={state.axes}
           ideas={ideas}
           mode={mode}
+          titles={titles}
           selectedIds={liveSelection}
           focus={focus}
           tray={tray}
