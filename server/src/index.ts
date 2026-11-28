@@ -9,6 +9,7 @@ import express from "express";
 import { createPitchWriterFromEnv } from "./ai";
 import { startApp } from "./app";
 import { createAiPlacerFromEnv } from "./workspace/placer";
+import { createAiBlenderFromEnv } from "./workspace/blender";
 import { createProfanityCheck } from "./profanity";
 import { createWrapUpWriterFromEnv } from "./summary/writer";
 
@@ -31,6 +32,7 @@ const { app, port, baseUrl } = await startApp({
   pitch: await createPitchWriterFromEnv(createProfanityCheck()),
   placer: await createAiPlacerFromEnv(),
   wrapUpWriter: await createWrapUpWriterFromEnv(createProfanityCheck()),
+  blender: await createAiBlenderFromEnv(createProfanityCheck()),
 });
 
 app.get("/", (_req, res) => res.redirect("/workspace.html"));

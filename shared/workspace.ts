@@ -9,6 +9,29 @@ export const MIN_IDEAS_TO_PLOT = 3;
 /** Every position is within -AXIS_RANGE..AXIS_RANGE on every axis. The first round fills it. */
 export const AXIS_RANGE = 10;
 export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 400, name: 16 } as const;
+/** A blend combines this many ideas. Each weight is a whole number in WEIGHT_RANGE. */
+export const BLEND = { min: 2, max: 4 } as const;
+export const WEIGHT_RANGE = { min: 1, max: 100 } as const;
+
+export interface BlendSource {
+  ideaId: string;
+  /** Share of the blend, 0..1. The shares of one blend add up to 1. */
+  weight: number;
+  /** What the blend takes from this idea, written with the blend. Empty until then. */
+  takes: string;
+}
+
+export interface Blend {
+  sources: BlendSource[];
+  /** "writing" while the AI writes the blended idea. */
+  status: "writing" | "ready";
+}
+
+export interface Readme {
+  status: "writing" | "ready";
+  /** The README in Markdown, ready to download. Empty while writing. */
+  markdown: string;
+}
 
 export interface WsIdea {
   id: string;
@@ -27,7 +50,16 @@ export interface WsIdea {
    * "ai" = placed by the AI; "estimate" = the AI was unavailable, so this is a rough spot;
    * "manual" = its author set the position by hand.
    */
-  placement: "waiting" | "placing" | "ai" | "estimate" | "manual";
+  placement: "waiting" | "placing" | "ai" | "estimate" | "manual" | "blend";
+  /**
+   * Set when this idea blends others. It sits at the weighted average of its
+   * sources' positions, so it follows them when they move.
+   */
+  blend?: Blend;
+  /** A final idea is finished: it can't be blended any more, and it gets a README. */
+  final?: boolean;
+  /** The README for a final idea: the chain of ideas that went into it, and a wrap-up. */
+  readme?: Readme;
   createdAt: number;
 }
 
@@ -65,6 +97,13 @@ export interface WsClientEvents {
    * idea's). An id can't be in both lists. Links don't move any idea.
    */
   "ws:connect": (payload: { ideaId: string; inspiredBy: string[]; inspires: string[] }, ack: (res: WsAck) => void) => void;
+  /**
+   * Combines 2 to 4 placed ideas into a new one. Weights are whole numbers from 1 to 100
+   * (how much people want each idea); the server turns them into shares.
+   */
+  "ws:blend": (payload: { sources: Array<{ ideaId: string; weight: number }> }, ack: (res: WsAck) => void) => void;
+  /** Marks an idea final (it gets a README and can't be blended) or takes the mark off. Anyone can. */
+  "ws:final": (payload: { ideaId: string; final: boolean }, ack: (res: WsAck) => void) => void;
   /** Clears the prompt, priorities and ideas to start a new project. */
   "ws:reset": () => void;
 }
