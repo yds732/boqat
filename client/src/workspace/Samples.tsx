@@ -4,7 +4,7 @@
 
 import { useMemo, useState } from "react";
 import type { WorkspaceState } from "@idea-collider/shared/workspace";
-import { checkGuess, loadSample, pickIdeas, PEOPLE, SCENARIOS, type LoadResult, type SampleScenario } from "./samples";
+import { checkGuess, loadSample, pickIdeas, PEOPLE, SCENARIOS, type LoadResult, type SampleScenario } from "./sampleData";
 
 const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
 

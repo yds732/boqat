@@ -6,7 +6,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
-  AXIS_RANGE,
   BLEND,
   LIMITS,
   MAX_AXES,
@@ -117,6 +116,9 @@ export function App() {
   if (!state) return <div className="loading">Connecting…</div>;
 
   const ready = state.prompt !== "" && state.axes.length > 0;
+  // With one or two priorities there's no third axis to look along, so the view is 2D.
+  const threeAxes = state.axes.length >= 3;
+  const view: ViewMode = threeAxes ? mode : "2d";
 
   return (
     <div className="shell">
@@ -217,10 +219,15 @@ export function App() {
               </button>
             </div>
             <div className="segmented" role="group" aria-label="View">
-              <button className={mode === "3d" ? "on" : ""} onClick={() => setMode("3d")}>
+              <button
+                className={view === "3d" ? "on" : ""}
+                disabled={!threeAxes}
+                title={threeAxes ? undefined : "Add a third priority to see the space in 3D"}
+                onClick={() => setMode("3d")}
+              >
                 3D
               </button>
-              <button className={mode === "2d" ? "on" : ""} onClick={() => setMode("2d")}>
+              <button className={view === "2d" ? "on" : ""} onClick={() => setMode("2d")}>
                 2D
               </button>
             </div>
@@ -230,13 +237,14 @@ export function App() {
         <Space
           axes={state.axes}
           ideas={ideas}
-          mode={mode}
+          mode={view}
           titles={titles}
           selectedIds={liveSelection}
           focus={focus}
           tray={tray}
           onSelect={select}
           onHover={setHover}
+          onPlace={(ideaId, position) => socket.emit("ws:move", { ideaId, position }, () => {})}
         />
 
         {focusIdea && (
@@ -279,8 +287,8 @@ export function App() {
             <i className="arrow-key" /> Inspired
           </span>
           <span className="legend-hint">
-            Shift-click several to blend or iterate ·{" "}
-            {mode === "3d" ? "Drag to rotate · scroll to zoom" : `Fainter = further back${state.axes[2] ? ` on ${state.axes[2]}` : ""}`}
+            Shift-click to select several · double-click a point to move it ·{" "}
+            {view === "3d" ? "Drag to rotate · scroll to zoom" : state.axes[2] ? `Fainter = further back on ${state.axes[2]}` : "Scroll to zoom"}
           </span>
         </div>
 
@@ -518,7 +526,7 @@ function SelectedSection({
   onSelect: (id: string) => void;
   onReadme: () => void;
 }) {
-  const [action, setAction] = useState<"none" | "edit" | "iterate" | "move" | "links">("none");
+  const [action, setAction] = useState<"none" | "edit" | "iterate" | "links">("none");
   const inspiredBy = idea.parentIds.map((id) => ideas.find((i) => i.id === id)).filter((i): i is WsIdea => i !== undefined);
   const inspires = ideas.filter((i) => i.parentIds.includes(idea.id));
   const setFinal = (final: boolean) => {
@@ -580,18 +588,20 @@ function SelectedSection({
           <button className="ghost" onClick={() => setAction("edit")}>
             Edit
           </button>
-          {idea.position && !idea.blend && (
-            <button className="ghost" onClick={() => setAction("move")}>
-              Move
-            </button>
-          )}
           <button className="ghost" onClick={() => setAction("links")}>
             Links
           </button>
         </div>
       )}
 
-      {action === "move" && idea.position && <PositionForm idea={idea} axes={axes} onDone={() => setAction("none")} />}
+      {idea.placement === "manual" && action === "none" && (
+        <p className="hint">
+          Moved by hand ·{" "}
+          <button className="link" onClick={() => socket.emit("ws:move", { ideaId: idea.id, position: null }, () => {})}>
+            Back to its automatic spot
+          </button>
+        </p>
+      )}
 
       {action === "links" && <LinksForm idea={idea} ideas={ideas} onDone={() => setAction("none")} />}
 
@@ -700,60 +710,126 @@ function ManySection({
   );
 }
 
-type LinkChoice = "in" | "none" | "out";
+type Direction = "in" | "out";
 
-/** Every link of one idea, both ways: which ideas inspired it, and which it inspired. */
+/**
+ * Every link of one idea, both ways. Type to find an idea and add a link to it; each
+ * link can point either way, or be removed. Only the idea's current links are listed,
+ * so this stays short however many ideas there are.
+ */
 function LinksForm({ idea, ideas, onDone }: { idea: WsIdea; ideas: WsIdea[]; onDone: () => void }) {
-  const others = useMemo(() => ideas.filter((i) => i.id !== idea.id).sort((a, b) => a.title.localeCompare(b.title)), [ideas, idea.id]);
-  const [choice, setChoice] = useState<Record<string, LinkChoice>>(() =>
-    Object.fromEntries(
-      others.map((o) => [o.id, idea.parentIds.includes(o.id) ? "in" : o.parentIds.includes(idea.id) ? "out" : "none"]),
-    ),
-  );
+  const byId = useMemo(() => new Map(ideas.map((i) => [i.id, i])), [ideas]);
+  const [links, setLinks] = useState<Array<{ id: string; dir: Direction }>>(() => [
+    ...idea.parentIds.filter((id) => byId.has(id)).map((id) => ({ id, dir: "in" as const })),
+    ...ideas.filter((o) => o.parentIds.includes(idea.id)).map((o) => ({ id: o.id, dir: "out" as const })),
+  ]);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const save = () => {
-    const pick = (c: LinkChoice) => others.filter((o) => (choice[o.id] ?? "none") === c).map((o) => o.id);
-    setBusy(true);
-    socket.emit("ws:connect", { ideaId: idea.id, inspiredBy: pick("in"), inspires: pick("out") }, (res: WsAck) => {
-      setBusy(false);
-      if (res.ok) onDone();
-      else setError(res.error);
-    });
-  };
+  const q = query.trim().toLowerCase();
+  const matches = q
+    ? ideas
+        .filter((o) => o.id !== idea.id && !links.some((l) => l.id === o.id) && o.title.toLowerCase().includes(q))
+        // Titles that start with what you typed come first.
+        .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)))
+        .slice(0, 8)
+    : [];
 
-  if (others.length === 0) return <p className="hint">There are no other ideas to link to yet.</p>;
+  const add = (id: string) => {
+    setLinks([...links, { id, dir: "in" }]);
+    setQuery("");
+    setActive(0);
+  };
+  const turn = (id: string, dir: Direction) => setLinks(links.map((x) => (x.id === id ? { ...x, dir } : x)));
+  const titleOf = (id: string) => byId.get(id)?.title ?? "an idea that no longer exists";
+
+  const save = () => {
+    setBusy(true);
+    socket.emit(
+      "ws:connect",
+      {
+        ideaId: idea.id,
+        inspiredBy: links.filter((l) => l.dir === "in").map((l) => l.id),
+        inspires: links.filter((l) => l.dir === "out").map((l) => l.id),
+      },
+      (res: WsAck) => {
+        setBusy(false);
+        if (res.ok) onDone();
+        else setError(res.error);
+      },
+    );
+  };
 
   return (
     <div className="idea-form">
-      <p className="hint">For each idea, choose which way the arrow points, or no link.</p>
-      <ul className="links">
-        {others.map((o) => (
-          <li key={o.id}>
-            <span className="links-title">{o.title}</span>
-            <div className="segmented small-seg" role="group" aria-label={`Link with ${o.title}`}>
-              {(
-                [
-                  ["in", "→ this", `${o.title} inspired this idea`],
-                  ["none", "None", "No link"],
-                  ["out", "this →", `This idea inspired ${o.title}`],
-                ] as const
-              ).map(([value, label, title]) => (
-                <button
-                  key={value}
-                  type="button"
-                  title={title}
-                  className={(choice[o.id] ?? "none") === value ? "on" : ""}
-                  onClick={() => setChoice({ ...choice, [o.id]: value })}
-                >
-                  {label}
+      <div className="field link-search">
+        <label htmlFor="link-search">Add a link</label>
+        <input
+          id="link-search"
+          autoFocus
+          value={query}
+          placeholder="Type to find an idea"
+          role="combobox"
+          aria-expanded={matches.length > 0}
+          aria-controls="link-matches"
+          aria-autocomplete="list"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((n) => Math.min(n + 1, matches.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((n) => Math.max(n - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              if (matches[active]) add(matches[active].id);
+            } else if (e.key === "Escape") {
+              setQuery("");
+            }
+          }}
+        />
+        {matches.length > 0 && (
+          <ul className="link-matches" id="link-matches" role="listbox">
+            {matches.map((m, n) => (
+              <li key={m.id} role="option" aria-selected={n === active}>
+                <button type="button" className={n === active ? "on" : ""} onMouseEnter={() => setActive(n)} onClick={() => add(m.id)}>
+                  {m.title}
                 </button>
-              ))}
-            </div>
-          </li>
-        ))}
-      </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+        {q && matches.length === 0 && <span className="hint">No other ideas match.</span>}
+      </div>
+
+      {links.length === 0 ? (
+        <p className="hint">No links yet.</p>
+      ) : (
+        <ul className="links">
+          {links.map((l) => (
+            <li key={l.id}>
+              <span className="links-title">{titleOf(l.id)}</span>
+              <div className="segmented small-seg" role="group" aria-label={`Direction of the link with ${titleOf(l.id)}`}>
+                <button type="button" title={`${titleOf(l.id)} inspired this idea`} className={l.dir === "in" ? "on" : ""} onClick={() => turn(l.id, "in")}>
+                  → this
+                </button>
+                <button type="button" title={`This idea inspired ${titleOf(l.id)}`} className={l.dir === "out" ? "on" : ""} onClick={() => turn(l.id, "out")}>
+                  this →
+                </button>
+              </div>
+              <button type="button" className="chip-x" aria-label={`Remove the link with ${titleOf(l.id)}`} onClick={() => setLinks(links.filter((x) => x.id !== l.id))}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <p className="error">{error}</p>}
       <div className="row">
         <button className="primary" disabled={busy} onClick={save}>
@@ -764,78 +840,6 @@ function LinksForm({ idea, ideas, onDone }: { idea: WsIdea; ideas: WsIdea[]; onD
         </button>
       </div>
     </div>
-  );
-}
-
-/** Sets an idea's value on each priority by hand, from -10 to 10. */
-function PositionForm({ idea, axes, onDone }: { idea: WsIdea; axes: string[]; onDone: () => void }) {
-  const [values, setValues] = useState<string[]>(() => axes.map((_, i) => String(idea.position?.[i] ?? 0)));
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const parsed = values.map((v) => Number(v));
-  const valid = values.every((v) => v.trim() !== "") && parsed.every(Number.isFinite);
-  const clamp = (n: number) => Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, n));
-
-  const send = (position: number[] | null) => {
-    setBusy(true);
-    socket.emit("ws:move", { ideaId: idea.id, position }, (res: WsAck) => {
-      setBusy(false);
-      if (res.ok) {
-        setError("");
-        onDone();
-      } else setError(res.error);
-    });
-  };
-
-  return (
-    <form
-      className="idea-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid) send(parsed.map(clamp));
-      }}
-    >
-      {axes.map((axis, i) => (
-        <label className="field" key={axis}>
-          <span>{axis}</span>
-          <div className="position-input">
-            <input
-              type="range"
-              min={-AXIS_RANGE}
-              max={AXIS_RANGE}
-              step={0.5}
-              value={Number.isFinite(parsed[i]) ? clamp(parsed[i]) : 0}
-              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
-            />
-            <input
-              type="number"
-              min={-AXIS_RANGE}
-              max={AXIS_RANGE}
-              step={0.1}
-              value={values[i]}
-              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
-              onBlur={() => Number.isFinite(parsed[i]) && setValues(values.map((v, j) => (j === i ? String(clamp(parsed[i])) : v)))}
-            />
-          </div>
-        </label>
-      ))}
-      <p className="hint">Each value is from −{AXIS_RANGE} to {AXIS_RANGE}.</p>
-      {error && <p className="error">{error}</p>}
-      <div className="row">
-        <button className="primary" disabled={busy || !valid}>
-          Save position
-        </button>
-        {idea.placement === "manual" && (
-          <button type="button" className="ghost" disabled={busy} onClick={() => send(null)}>
-            Back to auto spot
-          </button>
-        )}
-        <button type="button" className="ghost" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }
 

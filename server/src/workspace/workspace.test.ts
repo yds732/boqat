@@ -51,8 +51,8 @@ describe("Workspace", () => {
     expect(ws.state().ideas.every((i) => i.position === null && i.placement === "waiting")).toBe(true);
   });
 
-  it("scales the first round to fill -10 to 10 on every axis", async () => {
-    const { placer } = fakePlacer({ A: [0, 4, 5], B: [2, 6, 5], C: [1, 5, 9] });
+  it("spreads a widely scored first round over -6 to 6, leaving room up to 10", async () => {
+    const { placer } = fakePlacer({ A: [-8, -9, -7], B: [8, 9, -7], C: [0, 0, 9] });
     const { ws, ann, bo } = setup(placer);
     ws.setup("p", ["Cost", "Fun", "Effort"]);
     ws.add(ann, "A", "");
@@ -60,10 +60,25 @@ describe("Workspace", () => {
     ws.add(ann, "C", "");
     await ws.settled();
     expect(ws.state().calibrated).toBe(true);
-    expect(byTitle(ws, "A").position).toEqual([-10, -10, -10]);
-    expect(byTitle(ws, "B").position).toEqual([10, 10, -10]);
-    expect(byTitle(ws, "C").position).toEqual([0, 0, 10]);
+    expect(byTitle(ws, "A").position).toEqual([-6, -6, -6]);
+    expect(byTitle(ws, "B").position).toEqual([6, 6, -6]);
+    expect(byTitle(ws, "C").position).toEqual([0, 0, 6]);
     expect(byTitle(ws, "A").placement).toBe("ai");
+  });
+
+  it("never stretches a first round that scored close together", async () => {
+    const { placer } = fakePlacer({ A: [0, 4, 5], B: [2, 6, 5], C: [1, 5, 9], D: [-6, 5, 5] });
+    const { ws, ann } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    // The AI's own numbers: 0..2 stays 0..2, not stretched to -6..6.
+    expect(byTitle(ws, "A").position).toEqual([0, 4, 5]);
+    expect(byTitle(ws, "B").position).toEqual([2, 6, 5]);
+    // So a later idea that scores well outside the first round isn't pushed to the edge.
+    ws.add(ann, "D", "");
+    await ws.settled();
+    expect(byTitle(ws, "D").position).toEqual([-6, 5, 5]);
   });
 
   it("keeps an iteration that scores past the first round's scale on the edge of the cube", async () => {
@@ -77,7 +92,7 @@ describe("Workspace", () => {
     await ws.settled();
     const child = byTitle(ws, "A plus");
     expect(child.parentIds).toEqual([parent.id]);
-    expect(child.position).toEqual([10, -10, 0]); // 15 on a 0..10 scale would be 20: held at 10
+    expect(child.position).toEqual([10, 0, 5]); // scored 15: held at 10
     // The AI is told what the new idea builds on, and where that idea sits.
     const last = calls.at(-1)!;
     expect(last.ideas[0].parents).toEqual([{ title: "A", details: "", score: [0, 0, 0] }]);
@@ -92,7 +107,7 @@ describe("Workspace", () => {
     const c = byTitle(ws, "C");
     expect(ws.edit(bo, c.id, "C v2", "now cheaper").ok).toBe(true);
     await ws.settled();
-    expect(byTitle(ws, "C v2").position).toEqual([10, -10, -10]);
+    expect(byTitle(ws, "C v2").position).toEqual([10, 0, 0]);
   });
 
   it("lets anyone move an idea by hand, clamped to -10..10", async () => {
@@ -102,7 +117,7 @@ describe("Workspace", () => {
     for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
     await ws.settled();
     const c = byTitle(ws, "C");
-    expect(c.position).toEqual([0, 0, 0]);
+    expect(c.position).toEqual([5, 5, 5]);
 
     expect(ws.move(ann, c.id, [1, 2]).ok).toBe(false); // one value per priority
     expect(ws.move(ann, c.id, [1, Number.NaN, 3]).ok).toBe(false);
@@ -205,7 +220,7 @@ describe("Workspace", () => {
     ws.move(ann, byTitle(ws, "C").id, [9, 9]);
     ws.setup("p", ["Speed", "Fun"]);
     await ws.settled();
-    expect(byTitle(ws, "C")).toMatchObject({ position: [0, 0, 0], placement: "ai" });
+    expect(byTitle(ws, "C")).toMatchObject({ position: [5, 5, 0], placement: "ai" });
   });
 
   it("re-plots every idea when the priorities change", async () => {

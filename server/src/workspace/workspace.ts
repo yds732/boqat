@@ -10,6 +10,7 @@ import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   AXIS_RANGE,
+  FIRST_ROUND_SPREAD,
   BLEND,
   LIMITS,
   MAX_AXES,
@@ -537,25 +538,29 @@ export class Workspace {
     const parentRaws = idea.parentIds.map((id) => this.raw.get(id)).filter((r): r is number[] => r !== undefined);
     return this.axes.map((axis, i) => {
       const jitter = hashUnit(`${idea.id}:${idea.title}:${axis}:${i}`);
-      if (parentRaws.length === 0) return round(jitter * AXIS_RANGE);
+      // A rough guess shouldn't claim an extreme: originals stay within the first round's spread.
+      if (parentRaws.length === 0) return round(jitter * FIRST_ROUND_SPREAD);
       const mean = parentRaws.reduce((sum, r) => sum + r[i], 0) / parentRaws.length;
       return round(mean + jitter * 3);
     });
   }
 
-  /** Fixes the scale from the original ideas so they fill -10..10 on every axis. */
+  /**
+   * Fixes the scale from the original ideas: they spread over -FIRST_ROUND_SPREAD..FIRST_ROUND_SPREAD.
+   * The scale only ever shrinks the scores, never stretches them: a first round that sits
+   * close together keeps the AI's own numbers (its -10..10 scale, where 0 is neutral), so
+   * later ideas that score outside it land in proportion instead of being pushed to the edge.
+   */
   private calibrate(): Scale[] {
     const originals = this.ideas.filter((i) => i.parentIds.length === 0 && this.raw.has(i.id));
     const basis = originals.length > 0 ? originals : this.ideas.filter((i) => this.raw.has(i.id));
+    const minSpan = 2 * FIRST_ROUND_SPREAD;
     return this.axes.map((_, axis) => {
       const values = basis.map((i) => this.raw.get(i.id)![axis]);
       const min = Math.min(...values);
       const max = Math.max(...values);
-      if (!Number.isFinite(min) || max - min < 1e-6) {
-        const mid = Number.isFinite(min) ? min : 0;
-        return { min: mid - AXIS_RANGE, max: mid + AXIS_RANGE };
-      }
-      return { min, max };
+      if (Number.isFinite(min) && max - min >= minSpan) return { min, max };
+      return { min: -FIRST_ROUND_SPREAD, max: FIRST_ROUND_SPREAD };
     });
   }
 
@@ -576,7 +581,7 @@ export class Workspace {
       const position: Vec3 = [0, 0, 0];
       this.scales.forEach((scale, axis) => {
         const t = (raw[axis] - scale.min) / (scale.max - scale.min);
-        position[axis] = round(clampToRange(-AXIS_RANGE + 2 * AXIS_RANGE * t));
+        position[axis] = round(clampToRange(-FIRST_ROUND_SPREAD + 2 * FIRST_ROUND_SPREAD * t));
       });
       idea.position = position;
       idea.placement = this.rawBy.get(idea.id) ?? "estimate";
@@ -641,6 +646,8 @@ export class Workspace {
       // Older saves could hold positions beyond the cube.
       for (const idea of this.ideas) if (idea.position) idea.position = idea.position.map((v) => round(clampToRange(v))) as Vec3;
       for (const idea of this.ideas) if (idea.placement === "placing") idea.placement = "waiting";
+      // Recompute positions from the saved scores, so a change to the scale applies to older saves too.
+      this.applyPositions();
       // Writing that was cut off by a restart: blends keep their plain text, READMEs are written again.
       for (const idea of this.ideas) if (idea.blend?.status === "writing") idea.blend.status = "ready";
       for (const idea of this.ideas) if (idea.final && idea.readme?.status !== "ready") this.startReadme(idea);

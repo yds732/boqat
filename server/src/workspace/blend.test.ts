@@ -36,7 +36,7 @@ describe("Blends", () => {
     const blend = ws.state().ideas.find((i) => i.id === (res as { id: string }).id)!;
     expect(blend.placement).toBe("blend");
     expect(blend.blend!.sources.map((s) => s.weight)).toEqual([0.75, 0.25]);
-    expect(blend.position).toEqual([-5, -5, -5]); // A is at -10, B at 10 after scaling
+    expect(blend.position).toEqual([2.5, 2.5, 2.5]); // A is at 0, B at 10
     expect(blend.title).toBe("A × B");
   });
 
@@ -51,7 +51,7 @@ describe("Blends", () => {
     ]);
     ws.move(ann, a.id, [10, 10, 10]);
     const blend = ws.state().ideas.find((i) => i.id === (res as { id: string }).id)!;
-    expect(blend.position).toEqual([5, 0, 10]); // C sits at [0, -10, 10]
+    expect(blend.position).toEqual([7.5, 5, 10]); // C sits at [5, 0, 10]
   });
 
   it("refuses bad blends", async () => {
