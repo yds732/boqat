@@ -18,7 +18,7 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
-import type { TitleMode } from "./labels";
+import { SettingsMenu, useSettings } from "./settings";
 import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
 
@@ -52,7 +52,8 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [user, setUser] = useState<{ userId: string; name: string } | null>(null);
   const [mode, setMode] = useState<ViewMode>("3d");
-  const [titles, setTitles] = useState<TitleMode>("less");
+  const [settings, updateSettings, theme] = useSettings();
+  const titles = settings.titles;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** The idea whose inspirations are shown, with everything else greyed out. */
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -211,14 +212,6 @@ export function App() {
             <span>{state.prompt || "No prompt yet"}</span>
           </div>
           <div className="stage-controls">
-            <div className="segmented" role="group" aria-label="Idea titles">
-              <button className={titles === "less" ? "on" : ""} onClick={() => setTitles("less")}>
-                See less
-              </button>
-              <button className={titles === "all" ? "on" : ""} onClick={() => setTitles("all")}>
-                See all
-              </button>
-            </div>
             <div className="segmented" role="group" aria-label="View">
               <button
                 className={view === "3d" ? "on" : ""}
@@ -232,6 +225,7 @@ export function App() {
                 2D
               </button>
             </div>
+            <SettingsMenu settings={settings} onChange={updateSettings} />
           </div>
         </div>
 
@@ -240,6 +234,7 @@ export function App() {
           ideas={ideas}
           mode={view}
           titles={titles}
+          theme={theme}
           selectedIds={liveSelection}
           focus={focus}
           tray={tray}
