@@ -11,8 +11,8 @@ export interface PlaceRequest {
     id: string;
     title: string;
     details: string;
-    /** The idea this one builds on, with its scores when it already has them. */
-    parent?: { title: string; details: string; score?: number[] };
+    /** The ideas this one builds on, with their scores when they already have them. */
+    parents?: Array<{ title: string; details: string; score?: number[] }>;
   }>;
   /** Ideas already placed, so new scores stay consistent with earlier ones. */
   anchors: Array<{ title: string; score: number[] }>;
@@ -25,7 +25,7 @@ export const SYSTEM_PROMPT = `You place ideas in a priority space for a team bra
 
 You get a project prompt, one to three priorities, and some ideas. Score every idea on every priority, in the order the priorities are listed, from -10 (does very poorly on that priority) to 10 (does very well). Judge each idea on its merits for the prompt, and score the ideas relative to each other so real differences show.
 
-When an idea builds on an earlier one, you are given the earlier idea and its scores. Start from those scores and move only the priorities that the new features actually change, by an amount that matches how much they change. An idea that builds on another may go past -10 or 10 if it goes further than anything so far.
+When an idea builds on one or more earlier ideas, you are given those ideas and their scores. Start from their scores (when there are several, from what combining them would give) and move only the priorities that the new features actually change, by an amount that matches how much they change.
 
 If reference ideas are listed, keep your scores consistent with theirs.
 
@@ -41,9 +41,9 @@ function userMessage(req: PlaceRequest): string {
   lines.push("", "Ideas to score:");
   for (const idea of req.ideas) {
     lines.push(`- id ${idea.id}: "${idea.title}"${idea.details ? ` (${idea.details})` : ""}`);
-    if (idea.parent) {
-      const where = idea.parent.score ? `, scored [${idea.parent.score.join(", ")}]` : "";
-      lines.push(`  Builds on "${idea.parent.title}"${idea.parent.details ? ` (${idea.parent.details})` : ""}${where}`);
+    for (const parent of idea.parents ?? []) {
+      const where = parent.score ? `, scored [${parent.score.join(", ")}]` : "";
+      lines.push(`  Builds on "${parent.title}"${parent.details ? ` (${parent.details})` : ""}${where}`);
     }
   }
   return lines.join("\n");

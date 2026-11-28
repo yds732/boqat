@@ -2,7 +2,8 @@
 // AI places in that space. The first round (at least 3 ideas) is scaled to fill
 // -10..10 on every axis, and that scale is then fixed. Positions never leave
 // -10..10: later ideas and iterations that score beyond it sit on the edge.
-// An idea's author can also set its position by hand.
+// Anyone can edit an idea, set its position by hand, and change its links: each
+// link points from an idea to one it inspired.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -128,20 +129,40 @@ export class Workspace {
   // ---------- Ideas ----------
 
   add(userId: string, rawTitle: unknown, rawDetails: unknown): WsAck {
-    return this.createIdea(userId, rawTitle, rawDetails, null);
+    return this.createIdea(userId, rawTitle, rawDetails, []);
   }
 
-  iterate(userId: string, parentId: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
-    const parent = this.ideas.find((i) => i.id === parentId);
-    if (!parent) return { ok: false, error: "That idea no longer exists." };
-    return this.createIdea(userId, rawTitle, rawDetails, parent.id);
+  /** A new idea linked from every one of `parentIds`. */
+  iterate(userId: string, parentIds: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
+    const ids = this.existingIds(parentIds);
+    if (!ids || ids.length === 0) return { ok: false, error: "Pick at least one idea that still exists." };
+    return this.createIdea(userId, rawTitle, rawDetails, ids);
   }
 
-  /** Only the author can edit an idea. */
-  edit(userId: string, ideaId: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
+  /** Replaces every link into and out of one idea. Links don't move ideas. */
+  connect(ideaId: unknown, rawInspiredBy: unknown, rawInspires: unknown): WsAck {
     const idea = this.ideas.find((i) => i.id === ideaId);
     if (!idea) return { ok: false, error: "That idea no longer exists." };
-    if (idea.authorId !== userId) return { ok: false, error: "Only the person who wrote this idea can edit it." };
+    const inspiredBy = this.existingIds(rawInspiredBy);
+    const inspires = this.existingIds(rawInspires);
+    if (!inspiredBy || !inspires) return { ok: false, error: "One of those ideas no longer exists." };
+    if (inspiredBy.includes(idea.id) || inspires.includes(idea.id)) return { ok: false, error: "An idea can't link to itself." };
+    if (inspiredBy.some((id) => inspires.includes(id))) return { ok: false, error: "A link can only point one way." };
+    idea.parentIds = inspiredBy;
+    for (const other of this.ideas) {
+      if (other === idea) continue;
+      const has = other.parentIds.includes(idea.id);
+      if (inspires.includes(other.id) && !has) other.parentIds = [...other.parentIds, idea.id];
+      if (!inspires.includes(other.id) && has) other.parentIds = other.parentIds.filter((p) => p !== idea.id);
+    }
+    this.changed();
+    return { ok: true, id: idea.id };
+  }
+
+  /** Anyone can edit any idea. */
+  edit(_userId: string, ideaId: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
+    const idea = this.ideas.find((i) => i.id === ideaId);
+    if (!idea) return { ok: false, error: "That idea no longer exists." };
     const checked = this.checkText(rawTitle, rawDetails);
     if (!checked.ok) return checked.ack;
     idea.title = checked.title;
@@ -155,13 +176,12 @@ export class Workspace {
   }
 
   /**
-   * Only the author can move an idea, and only once it has been placed. Each value is
-   * clamped to -10..10. Null hands it back to the AI's spot.
+   * Anyone can move an idea once it has been placed. Each value is clamped to -10..10.
+   * Null hands it back to the AI's spot.
    */
-  move(userId: string, ideaId: unknown, rawPosition: unknown): WsAck {
+  move(_userId: string, ideaId: unknown, rawPosition: unknown): WsAck {
     const idea = this.ideas.find((i) => i.id === ideaId);
     if (!idea) return { ok: false, error: "That idea no longer exists." };
-    if (idea.authorId !== userId) return { ok: false, error: "Only the person who wrote this idea can move it." };
     if (!idea.position) return { ok: false, error: "Wait until the idea has been placed." };
     if (rawPosition === null) {
       this.manual.delete(idea.id);
@@ -213,7 +233,14 @@ export class Workspace {
 
   // ---------- Placement ----------
 
-  private createIdea(userId: string, rawTitle: unknown, rawDetails: unknown, parentId: string | null): WsAck {
+  /** Unique ids that all exist, or null if any doesn't (or it isn't a list of strings). */
+  private existingIds(raw: unknown): string[] | null {
+    if (!Array.isArray(raw) || !raw.every((id) => typeof id === "string")) return null;
+    const ids = [...new Set(raw as string[])];
+    return ids.every((id) => this.ideas.some((i) => i.id === id)) ? ids : null;
+  }
+
+  private createIdea(userId: string, rawTitle: unknown, rawDetails: unknown, parentIds: string[]): WsAck {
     const author = this.users.get(userId);
     if (!author) return { ok: false, error: "Join first." };
     if (!this.prompt || this.axes.length === 0) return { ok: false, error: "Set the prompt and priorities first." };
@@ -225,7 +252,7 @@ export class Workspace {
       details: checked.details,
       authorId: userId,
       authorName: author,
-      parentId,
+      parentIds,
       position: null,
       placement: "waiting",
       createdAt: Date.now(),
@@ -309,14 +336,15 @@ export class Workspace {
       prompt: this.prompt,
       axes: [...this.axes],
       ideas: list.map((idea) => {
-        const parent = idea.parentId ? this.ideas.find((p) => p.id === idea.parentId) : undefined;
+        const parents = idea.parentIds
+          .map((id) => this.ideas.find((p) => p.id === id))
+          .filter((p): p is WsIdea => p !== undefined)
+          .map((p) => ({ title: p.title, details: p.details, ...(this.raw.has(p.id) ? { score: this.raw.get(p.id) } : {}) }));
         return {
           id: idea.id,
           title: idea.title,
           details: idea.details,
-          ...(parent
-            ? { parent: { title: parent.title, details: parent.details, ...(this.raw.has(parent.id) ? { score: this.raw.get(parent.id) } : {}) } }
-            : {}),
+          ...(parents.length > 0 ? { parents } : {}),
         };
       }),
       anchors: this.ideas
@@ -346,18 +374,20 @@ export class Workspace {
     return out;
   }
 
-  /** A rough, stable spot for when the AI is unavailable: near the parent, or spread out. */
+  /** A rough, stable spot for when the AI is unavailable: near the middle of its parents, or spread out. */
   private estimate(idea: WsIdea): number[] {
-    const parentRaw = idea.parentId ? this.raw.get(idea.parentId) : undefined;
+    const parentRaws = idea.parentIds.map((id) => this.raw.get(id)).filter((r): r is number[] => r !== undefined);
     return this.axes.map((axis, i) => {
       const jitter = hashUnit(`${idea.id}:${idea.title}:${axis}:${i}`);
-      return parentRaw ? round(parentRaw[i] + jitter * 3) : round(jitter * AXIS_RANGE);
+      if (parentRaws.length === 0) return round(jitter * AXIS_RANGE);
+      const mean = parentRaws.reduce((sum, r) => sum + r[i], 0) / parentRaws.length;
+      return round(mean + jitter * 3);
     });
   }
 
   /** Fixes the scale from the original ideas so they fill -10..10 on every axis. */
   private calibrate(): Scale[] {
-    const originals = this.ideas.filter((i) => i.parentId === null && this.raw.has(i.id));
+    const originals = this.ideas.filter((i) => i.parentIds.length === 0 && this.raw.has(i.id));
     const basis = originals.length > 0 ? originals : this.ideas.filter((i) => this.raw.has(i.id));
     return this.axes.map((_, axis) => {
       const values = basis.map((i) => this.raw.get(i.id)![axis]);
@@ -429,7 +459,12 @@ export class Workspace {
       const saved = JSON.parse(readFileSync(this.opts.file, "utf8")) as Saved;
       this.prompt = saved.prompt ?? "";
       this.axes = saved.axes ?? [];
-      this.ideas = saved.ideas ?? [];
+      // Older saves had a single parentId.
+      this.ideas = (saved.ideas ?? []).map((i) => {
+        const old = i as WsIdea & { parentId?: string | null };
+        const { parentId, ...rest } = old;
+        return { ...rest, parentIds: Array.isArray(old.parentIds) ? old.parentIds : parentId ? [parentId] : [] };
+      });
       this.users = new Map(saved.users ?? []);
       this.raw = new Map(saved.raw ?? []);
       this.rawBy = new Map(saved.rawBy ?? []);
