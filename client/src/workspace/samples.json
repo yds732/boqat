@@ -1,0 +1,1393 @@
+{
+  "about": "Sample brainstorms for Idea Space. Load one from the 'Sample data' section on the page, or with scripts/idea-space-samples.ts. Each scenario is a prompt, 1-3 priorities, and ideas by made-up people with different thinking styles. 'iterates' names the idea it builds on. 'late' ideas arrive after the first round fixes the scale. 'move' is a spot the author drags their idea to. 'expect' is a rough human guess per axis (high = above 3, low = below -3) used to check the placement. 'tags' say what each idea tests.",
+  "authors": {
+    "priya": {
+      "name": "Priya",
+      "style": "practical: cheap, doable this week, has done it before"
+    },
+    "zed": {
+      "name": "Zed",
+      "style": "wild: big, expensive, fun, ignores logistics"
+    },
+    "hannah": {
+      "name": "Hannah",
+      "style": "cautious: safety, wellbeing, low risk, small steps"
+    },
+    "kofi": {
+      "name": "Kofi",
+      "style": "techy: apps, sensors, automation, sometimes overbuilt"
+    },
+    "mira": {
+      "name": "Mira",
+      "style": "artsy: making things, performance, atmosphere"
+    },
+    "sam": {
+      "name": "Sam",
+      "style": "contrarian: do less, question the prompt, devil's advocate"
+    },
+    "olu": {
+      "name": "Olu",
+      "style": "people person: buddies, community, word of mouth"
+    },
+    "jun": {
+      "name": "Jun",
+      "style": "vague: one-word ideas, no details"
+    },
+    "tash": {
+      "name": "Tash",
+      "style": "analytic: data first, very specific, long details"
+    },
+    "rory": {
+      "name": "Rory",
+      "style": "joker: puns and silly ideas, sometimes accidentally good"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "week5",
+      "prompt": "Make Week 5 less miserable for first-year students",
+      "axes": [
+        "Low cost",
+        "Fun",
+        "Easy to organise"
+      ],
+      "ideas": [
+        {
+          "key": "porridge",
+          "by": "priya",
+          "title": "Free porridge bar before 9am lectures",
+          "details": "Big pots of porridge with toppings in the JCR, Monday to Friday of Week 5. A different volunteer runs it each morning.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "balloon",
+          "by": "zed",
+          "title": "Sunset hot air balloon rides over the Backs",
+          "details": "Hire a balloon for an evening and take groups of first-years up in turns.",
+          "expect": [
+            "low",
+            "high",
+            "low"
+          ],
+          "tags": [
+            "extreme",
+            "expensive"
+          ]
+        },
+        {
+          "key": "quiet",
+          "by": "hannah",
+          "title": "Quiet study room with tea, open till midnight",
+          "details": "One room, soft lamps, free tea, no talking. A porter locks up at midnight.",
+          "expect": [
+            "high",
+            "low",
+            "high"
+          ],
+          "tags": [
+            "cautious"
+          ]
+        },
+        {
+          "key": "buddyapp",
+          "by": "kofi",
+          "title": "App that matches you with a study buddy each day",
+          "details": "Sign in with your college email, say what you're working on, and it pairs you with someone in the library at the same time.",
+          "expect": [
+            null,
+            null,
+            "low"
+          ],
+          "tags": [
+            "techy"
+          ]
+        },
+        {
+          "key": "mural",
+          "by": "mira",
+          "title": "Paint a giant mural on the bike shed together",
+          "details": "Anyone can paint one square. By Friday it's a picture of the whole year group.",
+          "tags": [
+            "artsy"
+          ]
+        },
+        {
+          "key": "cancel",
+          "by": "sam",
+          "title": "Cancel Week 5 socials so people can rest",
+          "details": "Everyone is tired. Fewer events, not more. Tell people it's fine to stay in.",
+          "expect": [
+            "high",
+            "low",
+            "high"
+          ],
+          "move": [
+            10,
+            10,
+            10
+          ],
+          "tags": [
+            "contrarian",
+            "manual-move"
+          ]
+        },
+        {
+          "key": "checkins",
+          "by": "olu",
+          "title": "Second-years text three first-years each",
+          "details": "A simple how-are-you message on Monday and Thursday. No app, just a list of names.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "people"
+          ]
+        },
+        {
+          "key": "music",
+          "by": "jun",
+          "title": "Something with music",
+          "details": "",
+          "tags": [
+            "vague",
+            "title-only"
+          ]
+        },
+        {
+          "key": "vibes",
+          "by": "jun",
+          "title": "vibes",
+          "details": "",
+          "tags": [
+            "vague",
+            "title-only",
+            "lowercase"
+          ]
+        },
+        {
+          "key": "survey",
+          "by": "tash",
+          "title": "Survey first-years on what makes Week 5 hard",
+          "details": "Five questions, sent Monday of Week 4, results shared before Week 5 starts.",
+          "tags": [
+            "meta"
+          ]
+        },
+        {
+          "key": "breakfast",
+          "by": "olu",
+          "title": "Breakfast club: free porridge in the JCR",
+          "details": "Porridge every morning in Week 5, so people get up and see each other.",
+          "tags": [
+            "near-duplicate-of:porridge"
+          ]
+        },
+        {
+          "key": "snowball",
+          "by": "zed",
+          "title": "Indoor snowball fight with paper snowballs",
+          "details": "Fill the hall with scrap paper, two teams, ten minutes, then everyone recycles it.",
+          "expect": [
+            "high",
+            "high",
+            null
+          ],
+          "tags": [
+            "wild-but-cheap"
+          ]
+        },
+        {
+          "key": "laundry",
+          "by": "hannah",
+          "title": "Half-price laundry tokens for Week 5",
+          "details": "College covers half the cost of washing for one week.",
+          "tags": [
+            "cautious"
+          ]
+        },
+        {
+          "key": "disco",
+          "by": "kofi",
+          "title": "Silent disco in the laundry room",
+          "details": "Book a 40-minute wash slot and dance with headphones while it spins.",
+          "tags": [
+            "fun"
+          ]
+        },
+        {
+          "key": "puppet",
+          "by": "mira",
+          "title": "Puppet show retelling the term so far",
+          "details": "Sock puppets of the porters, the DoS and the duck on the river.",
+          "tags": [
+            "artsy",
+            "silly"
+          ]
+        },
+        {
+          "key": "rename",
+          "by": "sam",
+          "title": "Rename it Week 4 Part Two",
+          "details": "If the problem is the name, change the name.",
+          "tags": [
+            "joke",
+            "contrarian"
+          ]
+        },
+        {
+          "key": "wednesday",
+          "by": "tash",
+          "title": "Wednesday afternoon off, with a plan for it",
+          "details": "Ask departments to keep Wednesday 2-6pm of Week 5 free of supervisions. The JCR books three things for that slot: a walk to Grantchester leaving at 2:15, a board game room with 12 games, and a cooking session for 20 people in the big kitchen. Sign-up sheet goes up on Monday at 9am. Budget about 150 pounds, mostly food. If fewer than 10 people sign up for something, merge it with another.",
+          "expect": [
+            null,
+            null,
+            "low"
+          ],
+          "tags": [
+            "very-specific",
+            "long-details"
+          ]
+        },
+        {
+          "key": "puppies",
+          "by": "olu",
+          "title": "Puppy therapy afternoon with a local charity",
+          "details": "Therapy dogs visit the JCR for two hours. Donation to the charity.",
+          "expect": [
+            null,
+            "high",
+            null
+          ],
+          "tags": [
+            "people"
+          ]
+        },
+        {
+          "key": "llama",
+          "by": "rory",
+          "title": "No drama, just llama",
+          "details": "Rent a llama for the day. That's it. That's the idea.",
+          "expect": [
+            "low",
+            "high",
+            "low"
+          ],
+          "tags": [
+            "joke",
+            "pun"
+          ]
+        },
+        {
+          "key": "napppods",
+          "by": "hannah",
+          "title": "Nap pods in the library",
+          "details": "Two reclining pods with timers, booked in 20-minute slots.",
+          "expect": [
+            "low",
+            null,
+            null
+          ],
+          "tags": [
+            "cautious",
+            "expensive"
+          ]
+        },
+        {
+          "key": "swap",
+          "by": "priya",
+          "title": "Swap shop for clothes, books and plants",
+          "details": "Bring something, take something. One table in the bar, all week.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "playlist",
+          "by": "kofi",
+          "title": "Shared playlist everyone adds one song to",
+          "details": "One link, one song each, played in the bar on Friday.",
+          "tags": [
+            "near-duplicate-of:music"
+          ]
+        },
+        {
+          "key": "longtitle",
+          "by": "mira",
+          "title": "A slow candlelit walk round college reading poems out loud",
+          "details": "Meet at the gate at 8pm. Anyone who wants to reads one short poem at each stop.",
+          "tags": [
+            "max-length-title"
+          ]
+        },
+        {
+          "key": "nothing",
+          "by": "sam",
+          "title": "Do nothing",
+          "details": "",
+          "tags": [
+            "contrarian",
+            "title-only"
+          ]
+        },
+        {
+          "key": "porridgerave",
+          "by": "zed",
+          "iterates": "porridge",
+          "title": "Porridge rave: breakfast with a DJ at 8am",
+          "details": "Same porridge bar, but with a DJ, lights and a dress-up theme each day.",
+          "tags": [
+            "iteration:push-fun-up",
+            "iteration:push-ease-down"
+          ]
+        },
+        {
+          "key": "tethered",
+          "by": "hannah",
+          "iterates": "balloon",
+          "title": "Tethered balloon on the lawn for one afternoon",
+          "details": "A balloon on a rope that goes up 20 metres. Cheaper, safer, still a view.",
+          "tags": [
+            "iteration:push-cost-up",
+            "iteration:push-ease-up"
+          ]
+        },
+        {
+          "key": "quieter",
+          "by": "sam",
+          "iterates": "quiet",
+          "title": "Quiet room with no tea, no wifi, nothing",
+          "details": "Even simpler. Just a room and a sign.",
+          "tags": [
+            "iteration:by-other-author",
+            "contrarian"
+          ]
+        },
+        {
+          "key": "weeklyrave",
+          "by": "olu",
+          "iterates": "porridgerave",
+          "title": "Porridge rave once a week, run by the music society",
+          "details": "Only Fridays, and the music society brings the DJ and speakers.",
+          "tags": [
+            "iteration:depth-2",
+            "iteration:push-ease-up"
+          ]
+        },
+        {
+          "key": "musicplus",
+          "by": "kofi",
+          "iterates": "music",
+          "title": "Hall speakers play the shared playlist at dinner",
+          "details": "Turns the vague music idea into something concrete: one playlist, dinner only, Week 5.",
+          "tags": [
+            "iteration:vague-to-specific"
+          ]
+        },
+        {
+          "key": "puppiesearly",
+          "by": "priya",
+          "iterates": "puppies",
+          "title": "Puppy afternoon, booked a term ahead",
+          "details": "Book the charity now, fix the date, put it in the college calendar.",
+          "tags": [
+            "iteration:push-ease-up"
+          ]
+        },
+        {
+          "key": "muralnight",
+          "by": "mira",
+          "iterates": "mural",
+          "title": "Mural plus a paint-and-tea evening",
+          "details": "Same mural, with music and tea on the last night to finish it together.",
+          "tags": [
+            "iteration:push-fun-up"
+          ]
+        },
+        {
+          "key": "surveydo",
+          "by": "tash",
+          "iterates": "survey",
+          "title": "Survey, then actually do the top-voted idea",
+          "details": "Close the survey Friday of Week 4, the JCR commits to running the winner.",
+          "tags": [
+            "iteration:meta-to-action"
+          ]
+        },
+        {
+          "key": "llamaplus",
+          "by": "rory",
+          "iterates": "llama",
+          "title": "Two llamas and a petting rota",
+          "details": "If one llama is good, two is better. Fifteen-minute slots.",
+          "tags": [
+            "iteration:joke",
+            "iteration:push-beyond-edge"
+          ]
+        },
+        {
+          "key": "fireworks",
+          "by": "zed",
+          "late": true,
+          "title": "Fireworks over the river every night of Week 5",
+          "details": "Professional display, five nights in a row, music synced to it.",
+          "expect": [
+            "low",
+            "high",
+            "low"
+          ],
+          "tags": [
+            "late",
+            "beyond-the-cube"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "foodwaste",
+      "prompt": "How can our college hall throw away less food?",
+      "axes": [
+        "Waste saved",
+        "Cheap to run",
+        "Students like it"
+      ],
+      "ideas": [
+        {
+          "key": "trays",
+          "by": "priya",
+          "title": "Remove trays so people take less",
+          "details": "Plates only. People take what they can carry and come back if still hungry.",
+          "expect": [
+            null,
+            "high",
+            "low"
+          ],
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "scales",
+          "by": "tash",
+          "title": "Weigh the waste bin every night and post it",
+          "details": "A kitchen scale under the bin. The number goes on a board by the door each morning, with a 4-week chart.",
+          "expect": [
+            null,
+            "high",
+            null
+          ],
+          "tags": [
+            "analytic"
+          ]
+        },
+        {
+          "key": "camera",
+          "by": "kofi",
+          "title": "AI camera that logs every plate scraped",
+          "details": "A camera over the scraping station recognises foods and tells the kitchen which dishes get thrown away most.",
+          "expect": [
+            null,
+            "low",
+            null
+          ],
+          "tags": [
+            "techy",
+            "privacy-question"
+          ]
+        },
+        {
+          "key": "fridge",
+          "by": "olu",
+          "title": "Community fridge for leftovers",
+          "details": "Sealed portions go in a fridge in the JCR after dinner. Anyone can take them till 10pm.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "people"
+          ]
+        },
+        {
+          "key": "smaller",
+          "by": "hannah",
+          "title": "Smaller default portions, free seconds",
+          "details": "",
+          "expect": [
+            "high",
+            "high",
+            null
+          ],
+          "tags": [
+            "cautious",
+            "title-only"
+          ]
+        },
+        {
+          "key": "compost",
+          "by": "mira",
+          "title": "Compost it and grow herbs for the kitchen",
+          "details": "A wormery behind the kitchen. Students paint the planters.",
+          "tags": [
+            "artsy"
+          ]
+        },
+        {
+          "key": "fine",
+          "by": "sam",
+          "title": "Charge 50p for every plate with food left on it",
+          "details": "People hate it, but it would work.",
+          "expect": [
+            "high",
+            "high",
+            "low"
+          ],
+          "tags": [
+            "contrarian",
+            "unpopular"
+          ]
+        },
+        {
+          "key": "preorder",
+          "by": "kofi",
+          "title": "Pre-order dinner by noon so the kitchen cooks to fit",
+          "details": "",
+          "tags": [
+            "techy",
+            "title-only"
+          ]
+        },
+        {
+          "key": "preorder2",
+          "by": "priya",
+          "title": "Sign-up sheet for dinner so they cook the right amount",
+          "details": "Paper sheet at the porters' lodge, names by 2pm.",
+          "tags": [
+            "near-duplicate-of:preorder"
+          ]
+        },
+        {
+          "key": "feast",
+          "by": "zed",
+          "title": "Leftover feast: chefs remix the week's leftovers on Friday",
+          "details": "A cook-off between the chefs using only what's left. Students vote on the best dish.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "wild",
+            "fun"
+          ]
+        },
+        {
+          "key": "pigs",
+          "by": "rory",
+          "title": "Get a college pig",
+          "details": "Pigs eat everything. Name it after the Master.",
+          "tags": [
+            "joke"
+          ]
+        },
+        {
+          "key": "less",
+          "by": "jun",
+          "title": "less food",
+          "details": "",
+          "tags": [
+            "vague",
+            "title-only"
+          ]
+        },
+        {
+          "key": "app",
+          "by": "kofi",
+          "title": "Too Good To Go listing for unsold hall meals",
+          "details": "List surplus portions at 1 pound after 8pm.",
+          "tags": [
+            "techy"
+          ]
+        },
+        {
+          "key": "nothing",
+          "by": "sam",
+          "title": "It's fine as it is: waste is already low",
+          "details": "We don't know it's a problem. Measure before changing anything.",
+          "tags": [
+            "contrarian",
+            "questions-the-prompt"
+          ]
+        },
+        {
+          "key": "posters",
+          "by": "hannah",
+          "title": "Friendly posters about how much is wasted",
+          "details": "",
+          "expect": [
+            "low",
+            "high",
+            null
+          ],
+          "tags": [
+            "cautious",
+            "weak"
+          ]
+        },
+        {
+          "key": "fridgeplus",
+          "by": "tash",
+          "iterates": "fridge",
+          "title": "Community fridge with a log of what goes in and out",
+          "details": "A clipboard on the door: dish, portions in, portions taken. Gives the kitchen real numbers.",
+          "tags": [
+            "iteration:by-other-author"
+          ]
+        },
+        {
+          "key": "cameracheap",
+          "by": "priya",
+          "iterates": "camera",
+          "title": "No camera: kitchen staff tally plates on a clicker",
+          "details": "Same data, a 5 pound clicker instead of an AI camera.",
+          "tags": [
+            "iteration:push-cost-up"
+          ]
+        },
+        {
+          "key": "feastweekly",
+          "by": "olu",
+          "iterates": "feast",
+          "title": "Leftover feast open to the whole street",
+          "details": "Invite neighbours and local shelters to the Friday cook-off.",
+          "tags": [
+            "iteration:push-like-up"
+          ]
+        },
+        {
+          "key": "fineflip",
+          "by": "olu",
+          "iterates": "fine",
+          "title": "Clean plate gets you a free dessert token",
+          "details": "Flip the fine into a reward.",
+          "tags": [
+            "iteration:invert-unpopular"
+          ]
+        },
+        {
+          "key": "pigsreal",
+          "by": "mira",
+          "iterates": "pigs",
+          "title": "Send food scraps to a local farm's pigs",
+          "details": "A farm collects a bin twice a week. Students can visit the pigs once a term.",
+          "tags": [
+            "iteration:joke-to-real"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hackathon",
+      "prompt": "What should we build in 24 hours for the theme 'Out of sync'?",
+      "axes": [
+        "Wow factor",
+        "Can finish in 24h",
+        "Fits the theme"
+      ],
+      "ideas": [
+        {
+          "key": "collider",
+          "by": "priya",
+          "title": "Brainstorm tool that keeps people out of sync",
+          "details": "Everyone writes ideas alone on their phone, then the big screen smashes ideas from different people together.",
+          "expect": [
+            null,
+            "high",
+            "high"
+          ],
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "karaoke",
+          "by": "mira",
+          "title": "Delayed karaoke",
+          "details": "Your voice comes back through the speakers half a second late. Try to keep singing.",
+          "expect": [
+            "high",
+            "high",
+            "high"
+          ],
+          "tags": [
+            "artsy",
+            "fun"
+          ]
+        },
+        {
+          "key": "clocks",
+          "by": "zed",
+          "title": "A room where every clock runs at a different speed",
+          "details": "Fifty clocks on one wall, each slightly wrong, and a hidden pattern when they line up once an hour.",
+          "expect": [
+            "high",
+            "low",
+            "high"
+          ],
+          "tags": [
+            "wild",
+            "hardware"
+          ]
+        },
+        {
+          "key": "lag",
+          "by": "kofi",
+          "title": "Multiplayer game where each player sees a different lag",
+          "details": "Browser game with WebSockets. Each player's view is delayed by a different amount, so teamwork means predicting.",
+          "tags": [
+            "techy"
+          ]
+        },
+        {
+          "key": "jetlag",
+          "by": "hannah",
+          "title": "Jet lag planner for students flying home",
+          "details": "Type your flight, get a sleep and light plan for the three days around it.",
+          "expect": [
+            "low",
+            "high",
+            null
+          ],
+          "tags": [
+            "cautious",
+            "useful"
+          ]
+        },
+        {
+          "key": "blockchain",
+          "by": "kofi",
+          "title": "Decentralised consensus clock on a blockchain",
+          "details": "Every laptop in the room votes on what time it is.",
+          "expect": [
+            null,
+            "low",
+            null
+          ],
+          "tags": [
+            "techy",
+            "overbuilt"
+          ]
+        },
+        {
+          "key": "ai",
+          "by": "jun",
+          "title": "An AI",
+          "details": "",
+          "tags": [
+            "vague",
+            "title-only"
+          ]
+        },
+        {
+          "key": "nothing",
+          "by": "sam",
+          "title": "Submit nothing, on purpose, an hour late",
+          "details": "The most out of sync entry possible.",
+          "expect": [
+            null,
+            "high",
+            "high"
+          ],
+          "tags": [
+            "contrarian",
+            "joke"
+          ]
+        },
+        {
+          "key": "lipsync",
+          "by": "rory",
+          "title": "Lip sync battle where the video is always a bit off",
+          "details": "Pun intended. The judges score how well you cope.",
+          "tags": [
+            "pun",
+            "near-duplicate-of:karaoke"
+          ]
+        },
+        {
+          "key": "metronome",
+          "by": "mira",
+          "title": "Band of phones playing slightly different tempos",
+          "details": "Twenty phones each play the same beat at a slightly different speed. It drifts apart and back together.",
+          "expect": [
+            "high",
+            "high",
+            "high"
+          ],
+          "tags": [
+            "artsy"
+          ]
+        },
+        {
+          "key": "meetings",
+          "by": "olu",
+          "title": "Scheduler that finds when your friends are all free",
+          "details": "Fixes a mismatch instead of playing with it.",
+          "tags": [
+            "people",
+            "theme-stretch"
+          ]
+        },
+        {
+          "key": "robot",
+          "by": "zed",
+          "title": "Robot arm that conducts an orchestra slightly late",
+          "details": "",
+          "expect": [
+            "high",
+            "low",
+            "high"
+          ],
+          "tags": [
+            "wild",
+            "hardware",
+            "title-only"
+          ]
+        },
+        {
+          "key": "sleep",
+          "by": "tash",
+          "title": "Map of when each college's students actually sleep",
+          "details": "Anonymous survey of bedtimes by college and year, drawn as a 24-hour heatmap. 200 responses would be enough. Shows which colleges are the most out of sync with lecture times.",
+          "tags": [
+            "analytic",
+            "very-specific"
+          ]
+        },
+        {
+          "key": "translate",
+          "by": "kofi",
+          "title": "Live captions that run one sentence behind on purpose",
+          "details": "",
+          "tags": [
+            "techy",
+            "title-only"
+          ]
+        },
+        {
+          "key": "dance",
+          "by": "mira",
+          "title": "Dance game you win by being out of time",
+          "details": "Like a rhythm game, but points for missing the beat by just the right amount.",
+          "expect": [
+            "high",
+            null,
+            "high"
+          ],
+          "tags": [
+            "artsy",
+            "fun"
+          ]
+        },
+        {
+          "key": "fridge",
+          "by": "rory",
+          "title": "A fridge",
+          "details": "Not out of sync. Just a fridge.",
+          "expect": [
+            "low",
+            "high",
+            "low"
+          ],
+          "tags": [
+            "joke",
+            "off-theme"
+          ]
+        },
+        {
+          "key": "karaokeplus",
+          "by": "kofi",
+          "iterates": "karaoke",
+          "title": "Delayed karaoke with a live leaderboard",
+          "details": "Measures how well you stay in time and ranks the room on the big screen.",
+          "tags": [
+            "iteration:push-wow-up"
+          ]
+        },
+        {
+          "key": "clockscheap",
+          "by": "priya",
+          "iterates": "clocks",
+          "title": "Wall of drifting clocks, but on 20 old phones",
+          "details": "Same idea, no hardware: each phone shows a clock running at its own speed.",
+          "tags": [
+            "iteration:push-feasibility-up"
+          ]
+        },
+        {
+          "key": "lagsimple",
+          "by": "hannah",
+          "iterates": "lag",
+          "title": "Two-player version of the lag game only",
+          "details": "Cut it down to two players and one level so it's done by midnight.",
+          "tags": [
+            "iteration:push-feasibility-up"
+          ]
+        },
+        {
+          "key": "aispecific",
+          "by": "tash",
+          "iterates": "ai",
+          "title": "An AI that replies to your messages a day late",
+          "details": "Turns the vague idea into something on theme: a chatbot that only answers yesterday's questions.",
+          "tags": [
+            "iteration:vague-to-specific"
+          ]
+        },
+        {
+          "key": "karaokeduet",
+          "by": "olu",
+          "iterates": "karaokeplus",
+          "title": "Delayed karaoke duets with strangers",
+          "details": "Two people, each hearing the other late. The leaderboard ranks pairs.",
+          "tags": [
+            "iteration:depth-2"
+          ]
+        },
+        {
+          "key": "fridgesync",
+          "by": "sam",
+          "iterates": "fridge",
+          "title": "A fridge whose light comes on a second after you open it",
+          "details": "Rory's fridge, but now it's on theme.",
+          "tags": [
+            "iteration:off-theme-to-on-theme"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cycling",
+      "prompt": "How do we get more students cycling safely in Cambridge?",
+      "axes": [
+        "Safety",
+        "Low cost"
+      ],
+      "ideas": [
+        {
+          "key": "lights",
+          "by": "priya",
+          "title": "Free bike lights at the start of term",
+          "details": "Hand them out at the porters' lodge in October and January.",
+          "expect": [
+            "high",
+            "high"
+          ],
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "lanes",
+          "by": "hannah",
+          "title": "Separated bike lanes on every main road",
+          "details": "Kerbs between cars and bikes, all the way into town.",
+          "expect": [
+            "high",
+            "low"
+          ],
+          "tags": [
+            "cautious",
+            "expensive"
+          ]
+        },
+        {
+          "key": "lessons",
+          "by": "olu",
+          "title": "Buddy rides for nervous first-years",
+          "details": "Confident riders take new students on the route to lectures twice.",
+          "expect": [
+            "high",
+            "high"
+          ],
+          "tags": [
+            "people"
+          ]
+        },
+        {
+          "key": "sensor",
+          "by": "kofi",
+          "title": "Helmet that buzzes when a car is close behind",
+          "details": "Radar sensor on the back, vibrates on the side the car is coming from.",
+          "expect": [
+            null,
+            "low"
+          ],
+          "tags": [
+            "techy"
+          ]
+        },
+        {
+          "key": "paint",
+          "by": "mira",
+          "title": "Paint the dangerous junctions bright yellow",
+          "details": "",
+          "tags": [
+            "artsy",
+            "title-only"
+          ]
+        },
+        {
+          "key": "walk",
+          "by": "sam",
+          "title": "Just walk, everything is ten minutes away",
+          "details": "Questions whether more cycling is the goal at all.",
+          "expect": [
+            "high",
+            "high"
+          ],
+          "tags": [
+            "contrarian"
+          ]
+        },
+        {
+          "key": "bikes",
+          "by": "jun",
+          "title": "bikes",
+          "details": "",
+          "tags": [
+            "vague",
+            "title-only"
+          ]
+        },
+        {
+          "key": "data",
+          "by": "tash",
+          "title": "Map near-misses reported by students",
+          "details": "A form with a map pin: where, when, what happened. After a month, send the top 5 junctions to the council with the numbers.",
+          "tags": [
+            "analytic"
+          ]
+        },
+        {
+          "key": "jetpack",
+          "by": "zed",
+          "title": "Jetpacks instead of bikes",
+          "details": "No traffic in the sky.",
+          "expect": [
+            "low",
+            "low"
+          ],
+          "tags": [
+            "wild",
+            "extreme"
+          ]
+        },
+        {
+          "key": "lights2",
+          "by": "rory",
+          "title": "Lights, camera, traction: free lights and tyre checks",
+          "details": "A stall outside hall once a week.",
+          "tags": [
+            "pun",
+            "near-duplicate-of:lights"
+          ]
+        },
+        {
+          "key": "repair",
+          "by": "priya",
+          "title": "Free bike repair workshop on Sundays",
+          "details": "Tools and a volunteer who knows brakes.",
+          "tags": [
+            "practical"
+          ]
+        },
+        {
+          "key": "lanespop",
+          "by": "tash",
+          "iterates": "lanes",
+          "title": "Pop-up lanes with cones on one road for a month",
+          "details": "Test it cheaply first, count riders before and after.",
+          "tags": [
+            "iteration:push-cost-up"
+          ]
+        },
+        {
+          "key": "jetpacksafe",
+          "by": "hannah",
+          "iterates": "jetpack",
+          "title": "Jetpacks, but with parachutes and lessons",
+          "details": "If we must.",
+          "tags": [
+            "iteration:push-safety-up",
+            "iteration:still-extreme"
+          ]
+        },
+        {
+          "key": "paintdata",
+          "by": "mira",
+          "iterates": "paint",
+          "title": "Paint the five worst junctions from the near-miss map",
+          "details": "Combines the map with the paint.",
+          "tags": [
+            "iteration:combines-two-ideas"
+          ]
+        },
+        {
+          "key": "teleport",
+          "by": "zed",
+          "late": true,
+          "title": "Teleporters at every college",
+          "details": "",
+          "expect": [
+            null,
+            "low"
+          ],
+          "tags": [
+            "late",
+            "beyond-the-cube",
+            "title-only"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "teamname",
+      "prompt": "Name our hackathon team",
+      "axes": [
+        "Memorable"
+      ],
+      "ideas": [
+        {
+          "key": "boqat",
+          "by": "priya",
+          "title": "Boqat",
+          "details": "",
+          "tags": [
+            "title-only"
+          ]
+        },
+        {
+          "key": "offbeat",
+          "by": "mira",
+          "title": "Offbeat",
+          "details": "Fits the theme and sounds like a band.",
+          "tags": [
+            "artsy"
+          ]
+        },
+        {
+          "key": "team4",
+          "by": "sam",
+          "title": "Team 4",
+          "details": "We're the fourth team to register. Done.",
+          "expect": [
+            "low"
+          ],
+          "tags": [
+            "contrarian",
+            "boring"
+          ]
+        },
+        {
+          "key": "latency",
+          "by": "kofi",
+          "title": "Latency Legends",
+          "details": "",
+          "tags": [
+            "techy"
+          ]
+        },
+        {
+          "key": "lateagain",
+          "by": "rory",
+          "title": "Sorry We're Late",
+          "details": "Out of sync, and also true.",
+          "expect": [
+            "high"
+          ],
+          "tags": [
+            "pun"
+          ]
+        },
+        {
+          "key": "name",
+          "by": "jun",
+          "title": "name",
+          "details": "",
+          "tags": [
+            "vague"
+          ]
+        },
+        {
+          "key": "longname",
+          "by": "tash",
+          "title": "The Asynchronous Collective for Deliberate Mismatches",
+          "details": "Says exactly what we do.",
+          "expect": [
+            "low"
+          ],
+          "tags": [
+            "very-specific",
+            "long"
+          ]
+        },
+        {
+          "key": "offbeat2",
+          "by": "olu",
+          "title": "Off Beat",
+          "details": "",
+          "tags": [
+            "near-duplicate-of:offbeat"
+          ]
+        },
+        {
+          "key": "kitchensync",
+          "by": "zed",
+          "title": "Kitchen Sync",
+          "details": "",
+          "expect": [
+            "high"
+          ],
+          "tags": [
+            "pun"
+          ]
+        },
+        {
+          "key": "safe",
+          "by": "hannah",
+          "title": "The Collaborators",
+          "details": "",
+          "tags": [
+            "cautious",
+            "generic"
+          ]
+        },
+        {
+          "key": "lateagainplus",
+          "by": "mira",
+          "iterates": "lateagain",
+          "title": "Sorry We're Late (Again)",
+          "details": "",
+          "tags": [
+            "iteration:small-tweak"
+          ]
+        },
+        {
+          "key": "team4plus",
+          "by": "rory",
+          "iterates": "team4",
+          "title": "Team 4.0 Seconds Behind",
+          "details": "Sam's name, but with a delay.",
+          "tags": [
+            "iteration:boring-to-pun"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "apples",
+      "prompt": "Pick a snack for the team meeting",
+      "axes": [
+        "Healthy",
+        "Cheap",
+        "Tasty"
+      ],
+      "about": "Edge case: the first round is four near-identical ideas, so the fixed scale is very tight. Later ideas that differ even a little get pushed to the edge of the cube.",
+      "ideas": [
+        {
+          "key": "apples",
+          "by": "priya",
+          "title": "Apples",
+          "details": "",
+          "tags": [
+            "near-identical-round"
+          ]
+        },
+        {
+          "key": "green",
+          "by": "hannah",
+          "title": "Green apples",
+          "details": "",
+          "tags": [
+            "near-identical-round"
+          ]
+        },
+        {
+          "key": "slices",
+          "by": "olu",
+          "title": "Apple slices",
+          "details": "",
+          "tags": [
+            "near-identical-round"
+          ]
+        },
+        {
+          "key": "red",
+          "by": "jun",
+          "title": "Red apples",
+          "details": "",
+          "tags": [
+            "near-identical-round"
+          ]
+        },
+        {
+          "key": "caramel",
+          "by": "zed",
+          "iterates": "slices",
+          "title": "Apple slices with caramel dip",
+          "details": "",
+          "tags": [
+            "iteration:push-tasty-up"
+          ]
+        },
+        {
+          "key": "lobster",
+          "by": "zed",
+          "late": true,
+          "title": "Lobster",
+          "details": "",
+          "expect": [
+            null,
+            "low",
+            null
+          ],
+          "tags": [
+            "late",
+            "beyond-the-cube"
+          ]
+        },
+        {
+          "key": "crisps",
+          "by": "rory",
+          "late": true,
+          "title": "Family bag of crisps",
+          "details": "",
+          "expect": [
+            "low",
+            "high",
+            "high"
+          ],
+          "tags": [
+            "late",
+            "beyond-the-cube"
+          ]
+        }
+      ]
+    }
+  ]
+}

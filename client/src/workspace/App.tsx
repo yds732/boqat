@@ -16,6 +16,7 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
+import { SampleSection } from "./Samples";
 
 const socket: Socket<WsServerEvents, WsClientEvents> = io("/workspace");
 
@@ -103,7 +104,10 @@ export function App() {
           </span>
         </header>
 
-        <ProjectSection state={state} />
+        {/* Remount when the prompt is set or cleared elsewhere (another person, or a sample load), so the form follows it. */}
+        <ProjectSection key={state.prompt === "" ? "empty" : "set"} state={state} />
+
+        <SampleSection state={state} onSelect={setSelectedId} />
 
         {ready && selected && (
           <SelectedSection
