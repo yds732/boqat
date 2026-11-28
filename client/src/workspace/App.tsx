@@ -124,6 +124,9 @@ export function App() {
 
         <footer className="panel-foot">
           <span>Signed in as {user.name}</span>
+          <a className="link" href="/wrapup.html">
+            Wrap up
+          </a>
           <button
             className="link"
             onClick={() => {
