@@ -125,8 +125,8 @@ p {
   padding: 3rem 4rem;
 }
 .lobby .qr {
-  width: min(25rem, 70vh) !important;
-  height: min(25rem, 70vh) !important;
+  width: min(25rem, 62vh) !important;
+  height: min(25rem, 62vh) !important;
 }
 .lobby .qr img {
   width: 100%;
@@ -158,6 +158,33 @@ p {
   font-size: 7rem;
   color: var(--yellow);
   margin-right: 0.5rem;
+}
+
+.lobby-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1.5rem;
+}
+.earlier {
+  width: min(25rem, 62vh);
+  padding: 1rem 1.4rem;
+  border-left: 0.4rem solid var(--green);
+  background: var(--panel);
+  border-radius: 0 0.8rem 0.8rem 0;
+}
+.earlier-label {
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--green);
+  margin-bottom: 0.3rem;
+}
+.earlier .summary-s .summary-pair { font-size: 1.4rem; }
+.earlier .summary-s .summary-line { font-size: 1.15rem; }
+.earlier-item {
+  animation: fadeIn 0.8s both;
 }
 
 .qr {

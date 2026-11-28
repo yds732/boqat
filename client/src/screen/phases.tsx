@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import type { Collision, RevealPayload, ScreenState } from "@idea-collider/shared/protocol";
 import { crashConfetti, revealConfetti } from "./effects";
-import { takeHomeUrl } from "./links";
 import { CollisionSummary, Countdown, Ingredient, QR } from "./parts";
 import { play } from "./sound";
 import { keepShare } from "./time";
@@ -25,8 +24,31 @@ export function Lobby({ s }: { s: ScreenState }) {
           <span className="joined-count">{s.playerCount}</span> joined
         </div>
       </div>
-      <QR url={s.joinUrl} size={600} />
+      <div className="lobby-side">
+        <QR url={s.joinUrl} size={600} />
+        <EarlierWall wall={s.wall} />
+      </div>
     </section>
+  );
+}
+
+/** Between sessions, cycle through collisions kept by earlier groups. */
+function EarlierWall({ wall }: { wall: Collision[] }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (wall.length < 2) return;
+    const id = setInterval(() => setI((n) => n + 1), 6000);
+    return () => clearInterval(id);
+  }, [wall.length]);
+  if (wall.length === 0) return null;
+  const c = wall[i % wall.length];
+  return (
+    <div className="earlier">
+      <div className="earlier-label">Kept by an earlier group</div>
+      <div key={c.id} className="earlier-item">
+        <CollisionSummary c={c} size="s" />
+      </div>
+    </div>
   );
 }
 
@@ -224,7 +246,6 @@ export function Reveal({ reveal }: { reveal: RevealPayload | null }) {
 }
 
 export function Done({ s }: { s: ScreenState }) {
-  const sessionId = (s as ScreenState & { sessionId?: string }).sessionId;
   return (
     <section className="phase done">
       <div className="done-text">
@@ -234,7 +255,7 @@ export function Done({ s }: { s: ScreenState }) {
         </p>
         <p>Scan to take every kept collision home.</p>
       </div>
-      <QR url={takeHomeUrl(s.joinUrl, sessionId)} size={520} />
+      <QR url={s.takeHomeUrl ?? s.joinUrl} size={520} />
     </section>
   );
 }
