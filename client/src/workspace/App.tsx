@@ -3,9 +3,10 @@
 // and build a new iteration on one or several ideas at once. Links are arrows from
 // an idea to the one it inspired.
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
+  AXIS_RANGE,
   BLEND,
   LIMITS,
   MAX_AXES,
@@ -547,7 +548,7 @@ function SelectedSection({
         {mine && " (you)"} · {placementLabel(idea)}
       </div>
       {idea.details && <p className="selected-body">{idea.details}</p>}
-      <Coordinates idea={idea} axes={axes} />
+      <Coordinates idea={idea} axes={axes} editable />
       <Recipe idea={idea} ideas={ideas} onSelect={onSelect} />
       <Relation
         label={idea.blend ? "Also inspired by" : "Inspired by"}
@@ -908,17 +909,88 @@ function inspirationsOf(id: string, ideas: WsIdea[]): Set<string> {
   return seen;
 }
 
-function Coordinates({ idea, axes }: { idea: WsIdea; axes: string[] }) {
+/**
+ * An idea's value on each priority. When `editable`, double-click or right-click a value
+ * to type a new one: Enter (or clicking away) saves it, Esc cancels.
+ */
+function Coordinates({ idea, axes, editable = false }: { idea: WsIdea; axes: string[]; editable?: boolean }) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  /** Set once the box is saved or cancelled, so the blur that follows doesn't save again. */
+  const closed = useRef(false);
   if (!idea.position) return <div className="coords muted">{placementLabel(idea)}</div>;
+  const position = idea.position;
+
+  const start = (i: number) => {
+    closed.current = false;
+    setEditing(i);
+    setDraft(fmt(position[i]));
+    setError("");
+  };
+  const cancel = () => {
+    closed.current = true;
+    setEditing(null);
+  };
+  const save = () => {
+    if (editing === null || closed.current) return;
+    const value = Number(draft.trim().replace("−", "-"));
+    if (draft.trim() === "" || !Number.isFinite(value)) {
+      setError(`Type a number from −${AXIS_RANGE} to ${AXIS_RANGE}.`);
+      return;
+    }
+    const next = position.slice(0, axes.length).map((v, i) => (i === editing ? Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, value)) : v));
+    closed.current = true;
+    setEditing(null);
+    socket.emit("ws:move", { ideaId: idea.id, position: next }, (res: WsAck) => {
+      if (!res.ok) setError(res.error);
+    });
+  };
+
   return (
-    <dl className="coords">
-      {axes.map((axis, i) => (
-        <div key={axis}>
-          <dt>{axis}</dt>
-          <dd>{fmt(idea.position![i])}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className={`coords${editable ? " coords-editable" : ""}`}>
+        {axes.map((axis, i) => (
+          <div key={axis}>
+            <dt>{axis}</dt>
+            {editing === i ? (
+              <dd>
+                <input
+                  className="coord-input"
+                  autoFocus
+                  inputMode="decimal"
+                  aria-label={`${axis}, from −${AXIS_RANGE} to ${AXIS_RANGE}`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onBlur={save}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") save();
+                    if (e.key === "Escape") cancel();
+                  }}
+                />
+              </dd>
+            ) : (
+              <dd
+                title={editable ? "Double-click or right-click to type a new value" : undefined}
+                onDoubleClick={editable ? () => start(i) : undefined}
+                onContextMenu={
+                  editable
+                    ? (e) => {
+                        e.preventDefault();
+                        start(i);
+                      }
+                    : undefined
+                }
+              >
+                {fmt(position[i])}
+              </dd>
+            )}
+          </div>
+        ))}
+      </dl>
+      {error && <p className="error">{error}</p>}
+    </>
   );
 }
 

@@ -199,7 +199,6 @@ export class Workspace {
   move(_userId: string, ideaId: unknown, rawPosition: unknown): WsAck {
     const idea = this.ideas.find((i) => i.id === ideaId);
     if (!idea) return { ok: false, error: "That idea no longer exists." };
-    if (idea.blend) return { ok: false, error: "A blend sits between its ideas. Change the weights by making a new blend." };
     if (!idea.position) return { ok: false, error: "Wait until the idea has been placed." };
     if (rawPosition === null) {
       this.manual.delete(idea.id);
@@ -587,13 +586,15 @@ export class Workspace {
       idea.placement = this.rawBy.get(idea.id) ?? "estimate";
     }
     // Blends last, oldest first, so a blend of blends uses its sources' fresh spots.
-    for (const idea of [...this.ideas].filter((i) => i.blend).sort((a, b) => a.createdAt - b.createdAt)) {
+    // A blend moved by hand stays where it was put (it was placed above, with the others).
+    for (const idea of [...this.ideas].filter((i) => i.blend && !this.manual.has(i.id)).sort((a, b) => a.createdAt - b.createdAt)) {
       const placed = idea.blend!.sources
         .map((s) => ({ w: s.weight, pos: this.ideas.find((i) => i.id === s.ideaId)?.position ?? null }))
         .filter((s): s is { w: number; pos: Vec3 } => s.pos !== null);
       const total = placed.reduce((sum, s) => sum + s.w, 0);
       idea.position =
         total > 0 ? ([0, 1, 2].map((k) => round(placed.reduce((sum, s) => sum + s.w * s.pos[k], 0) / total)) as Vec3) : null;
+      idea.placement = "blend";
     }
   }
 

@@ -47,10 +47,12 @@ export function SampleSection({ state, onSelect }: { state: WorkspaceState; onSe
   };
 
   return (
-    <section className="section">
-      <div className="section-head">
+    // Collapsed by default: most people use their own ideas.
+    <details className="section disclosure">
+      <summary className="section-head">
         <h2>Sample data</h2>
-      </div>
+        <span className="disclosure-mark" aria-hidden />
+      </summary>
       <div className="segmented" role="group" aria-label="Which ideas">
         <button className={!useSample ? "on" : ""} onClick={() => setUseSample(false)}>
           My own ideas
@@ -116,7 +118,7 @@ export function SampleSection({ state, onSelect }: { state: WorkspaceState; onSe
           {loaded && <SampleResults state={state} loaded={loaded} onSelect={onSelect} />}
         </>
       )}
-    </section>
+    </details>
   );
 }
 
