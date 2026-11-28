@@ -6,7 +6,7 @@ export type Vec3 = [number, number, number];
 
 export const MAX_AXES = 3;
 export const MIN_IDEAS_TO_PLOT = 3;
-/** The first round of ideas is scaled to fill -10..10 on every axis. */
+/** Every position is within -AXIS_RANGE..AXIS_RANGE on every axis. The first round fills it. */
 export const AXIS_RANGE = 10;
 export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 400, name: 16 } as const;
 
@@ -20,8 +20,11 @@ export interface WsIdea {
   parentId: string | null;
   /** Where it sits in the cube. Null until the first round is plotted. */
   position: Vec3 | null;
-  /** "ai" = placed by the AI; "estimate" = the AI was unavailable, so this is a rough spot. */
-  placement: "waiting" | "placing" | "ai" | "estimate";
+  /**
+   * "ai" = placed by the AI; "estimate" = the AI was unavailable, so this is a rough spot;
+   * "manual" = its author set the position by hand.
+   */
+  placement: "waiting" | "placing" | "ai" | "estimate" | "manual";
   createdAt: number;
 }
 
@@ -46,6 +49,11 @@ export interface WsClientEvents {
   "ws:add": (payload: { title: string; details: string }, ack: (res: WsAck) => void) => void;
   /** Only the idea's author can edit it. */
   "ws:edit": (payload: { ideaId: string; title: string; details: string }, ack: (res: WsAck) => void) => void;
+  /**
+   * Sets an idea's position by hand, one value per priority, each clamped to
+   * -AXIS_RANGE..AXIS_RANGE. Null puts it back where the AI placed it. Only the author can move it.
+   */
+  "ws:move": (payload: { ideaId: string; position: number[] | null }, ack: (res: WsAck) => void) => void;
   /** Builds a new idea on an existing one by adding features. */
   "ws:iterate": (payload: { parentId: string; title: string; details: string }, ack: (res: WsAck) => void) => void;
   /** Clears the prompt, priorities and ideas to start a new project. */

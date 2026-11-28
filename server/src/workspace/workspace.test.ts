@@ -63,7 +63,7 @@ describe("Workspace", () => {
     expect(byTitle(ws, "A").placement).toBe("ai");
   });
 
-  it("lets an iteration push past 10, on the scale the first round set", async () => {
+  it("keeps an iteration that scores past the first round's scale on the edge of the cube", async () => {
     const { placer, calls } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5], "A plus": [15, 0, 5] });
     const { ws, ann, bo } = setup(placer);
     ws.setup("p", ["Cost", "Fun", "Effort"]);
@@ -74,7 +74,7 @@ describe("Workspace", () => {
     await ws.settled();
     const child = byTitle(ws, "A plus");
     expect(child.parentId).toBe(parent.id);
-    expect(child.position).toEqual([20, -10, 0]);
+    expect(child.position).toEqual([10, -10, 0]); // 15 on a 0..10 scale would be 20: held at 10
     // The AI is told what the new idea builds on, and where that idea sits.
     const last = calls.at(-1)!;
     expect(last.ideas[0].parent).toEqual({ title: "A", details: "", score: [0, 0, 0] });
@@ -91,6 +91,51 @@ describe("Workspace", () => {
     expect(ws.edit(ann, c.id, "C v2", "now cheaper").ok).toBe(true);
     await ws.settled();
     expect(byTitle(ws, "C v2").position).toEqual([10, -10, -10]);
+  });
+
+  it("lets only the author move an idea by hand, clamped to -10..10", async () => {
+    const { placer } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5] });
+    const { ws, ann, bo } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const c = byTitle(ws, "C");
+    expect(c.position).toEqual([0, 0, 0]);
+
+    expect(ws.move(bo, c.id, [1, 2, 3]).ok).toBe(false);
+    expect(ws.move(ann, c.id, [1, 2]).ok).toBe(false); // one value per priority
+    expect(ws.move(ann, c.id, [1, Number.NaN, 3]).ok).toBe(false);
+    expect(ws.move(ann, "missing", [1, 2, 3]).ok).toBe(false);
+    expect(ws.move(ann, c.id, [4.5, -25, 12]).ok).toBe(true);
+    expect(byTitle(ws, "C")).toMatchObject({ position: [4.5, -10, 10], placement: "manual" });
+
+    // A text edit re-scores the idea but keeps the hand-set spot.
+    ws.edit(ann, c.id, "C v2", "");
+    await ws.settled();
+    expect(byTitle(ws, "C v2")).toMatchObject({ position: [4.5, -10, 10], placement: "manual" });
+
+    // Null hands it back to the AI.
+    expect(ws.move(ann, c.id, null).ok).toBe(true);
+    expect(byTitle(ws, "C v2").placement).toBe("estimate"); // the fake AI has no score for "C v2"
+  });
+
+  it("can't move an idea before it has been placed", () => {
+    const { ws, ann } = setup(null);
+    ws.setup("p", ["Cost"]);
+    ws.add(ann, "A", "");
+    expect(ws.move(ann, byTitle(ws, "A").id, [3]).ok).toBe(false);
+  });
+
+  it("drops hand-set spots when the priorities change", async () => {
+    const { placer } = fakePlacer({ A: [0, 0], B: [10, 10], C: [5, 5] });
+    const { ws, ann } = setup(placer);
+    ws.setup("p", ["Cost", "Fun"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    ws.move(ann, byTitle(ws, "C").id, [9, 9]);
+    ws.setup("p", ["Speed", "Fun"]);
+    await ws.settled();
+    expect(byTitle(ws, "C")).toMatchObject({ position: [0, 0, 0], placement: "ai" });
   });
 
   it("re-plots every idea when the priorities change", async () => {

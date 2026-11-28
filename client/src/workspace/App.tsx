@@ -1,10 +1,11 @@
 // The idea workspace page: set a prompt and up to three priorities, add ideas,
-// and see the AI place them in a 3D space. Only an idea's author can edit it;
+// and see the AI place them in a 3D space. Only an idea's author can edit or move it;
 // anyone can build a new iteration on any idea.
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
+  AXIS_RANGE,
   LIMITS,
   MAX_AXES,
   MIN_IDEAS_TO_PLOT,
@@ -404,7 +405,7 @@ function SelectedSection({
   onClose: () => void;
   onSelect: (id: string) => void;
 }) {
-  const [action, setAction] = useState<"none" | "edit" | "iterate">("none");
+  const [action, setAction] = useState<"none" | "edit" | "iterate" | "move">("none");
   const parent = idea.parentId ? ideas.find((i) => i.id === idea.parentId) : undefined;
   const children = ideas.filter((i) => i.parentId === idea.id);
 
@@ -443,13 +444,24 @@ function SelectedSection({
             Iterate on this
           </button>
           {mine ? (
-            <button className="ghost" onClick={() => setAction("edit")}>
-              Edit
-            </button>
+            <>
+              <button className="ghost" onClick={() => setAction("edit")}>
+                Edit
+              </button>
+              {idea.position && (
+                <button className="ghost" onClick={() => setAction("move")}>
+                  Move
+                </button>
+              )}
+            </>
           ) : (
-            <span className="hint">Only {idea.authorName} can edit this</span>
+            <span className="hint">Only {idea.authorName} can edit or move this</span>
           )}
         </div>
+      )}
+
+      {action === "move" && mine && idea.position && (
+        <PositionForm idea={idea} axes={axes} onDone={() => setAction("none")} />
       )}
 
       {action === "edit" && mine && (
@@ -484,6 +496,78 @@ function SelectedSection({
         />
       )}
     </section>
+  );
+}
+
+/** Sets an idea's value on each priority by hand, from -10 to 10. */
+function PositionForm({ idea, axes, onDone }: { idea: WsIdea; axes: string[]; onDone: () => void }) {
+  const [values, setValues] = useState<string[]>(() => axes.map((_, i) => String(idea.position?.[i] ?? 0)));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const parsed = values.map((v) => Number(v));
+  const valid = values.every((v) => v.trim() !== "") && parsed.every(Number.isFinite);
+  const clamp = (n: number) => Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, n));
+
+  const send = (position: number[] | null) => {
+    setBusy(true);
+    socket.emit("ws:move", { ideaId: idea.id, position }, (res: WsAck) => {
+      setBusy(false);
+      if (res.ok) {
+        setError("");
+        onDone();
+      } else setError(res.error);
+    });
+  };
+
+  return (
+    <form
+      className="idea-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) send(parsed.map(clamp));
+      }}
+    >
+      {axes.map((axis, i) => (
+        <label className="field" key={axis}>
+          <span>{axis}</span>
+          <div className="position-input">
+            <input
+              type="range"
+              min={-AXIS_RANGE}
+              max={AXIS_RANGE}
+              step={0.5}
+              value={Number.isFinite(parsed[i]) ? clamp(parsed[i]) : 0}
+              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
+            />
+            <input
+              type="number"
+              min={-AXIS_RANGE}
+              max={AXIS_RANGE}
+              step={0.1}
+              value={values[i]}
+              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
+              onBlur={() => Number.isFinite(parsed[i]) && setValues(values.map((v, j) => (j === i ? String(clamp(parsed[i])) : v)))}
+            />
+          </div>
+        </label>
+      ))}
+      <p className="hint">Each value is from −{AXIS_RANGE} to {AXIS_RANGE}.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="row">
+        <button className="primary" disabled={busy || !valid}>
+          Save position
+        </button>
+        {idea.placement === "manual" && (
+          <button type="button" className="ghost" disabled={busy} onClick={() => send(null)}>
+            Back to auto spot
+          </button>
+        )}
+        <button type="button" className="ghost" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -552,5 +636,7 @@ function placementLabel(idea: WsIdea): string {
       return "Estimated spot";
     case "ai":
       return "Placed by AI";
+    case "manual":
+      return "Placed by hand";
   }
 }

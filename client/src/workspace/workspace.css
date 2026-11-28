@@ -87,6 +87,13 @@ input:focus, textarea:focus { border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 
 .axis-input { display: flex; align-items: center; gap: 8px; }
+
+/* Moving an idea: a slider and an exact value per priority. */
+.position-input { display: flex; align-items: center; gap: 10px; }
+.position-input input[type="range"] {
+  flex: 1; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer;
+}
+.position-input input[type="number"] { width: 72px; flex: none; font-family: var(--mono); font-size: 12px; }
 .axis-key {
   font-family: var(--mono); font-size: 11px; color: var(--accent); width: 20px; height: 20px;
   display: inline-grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 4px; flex: none;

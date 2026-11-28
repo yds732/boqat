@@ -101,10 +101,9 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
       }
       for (const id of [...v.shown.keys()]) if (!placed.some((i) => i.id === id)) v.shown.delete(id);
 
-      // The cube is -10..10; it grows to fit ideas that land beyond it.
-      let extent = AXIS_RANGE;
-      for (const { pos } of v.shown.values()) for (const c of pos) extent = Math.max(extent, Math.abs(c));
-      extent *= 1.08;
+      // Positions never leave the -10..10 cube, so the view frames the cube itself:
+      // the scale, and with it how far you can zoom, doesn't depend on the ideas.
+      const extent = AXIS_RANGE * 1.08;
 
       const scale = (Math.min(width, height) / 2) * 0.5 * v.zoom;
       const cx = width / 2;
