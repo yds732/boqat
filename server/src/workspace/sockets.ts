@@ -41,6 +41,12 @@ export function attachWorkspace(nsp: WorkspaceNamespace, workspace: Workspace): 
     socket.on("ws:connect", (payload, ack) => {
       reply(ack, userId ? workspace.connect(payload?.ideaId, payload?.inspiredBy, payload?.inspires) : notJoined);
     });
+    socket.on("ws:blend", (payload, ack) => {
+      reply(ack, userId ? workspace.blend(userId, payload?.sources) : notJoined);
+    });
+    socket.on("ws:final", (payload, ack) => {
+      reply(ack, userId ? workspace.setFinal(payload?.ideaId, payload?.final) : notJoined);
+    });
     socket.on("ws:reset", () => {
       if (userId) workspace.reset();
     });

@@ -14,6 +14,8 @@ interface Props {
   selectedIds: string[];
   /** When set, everything outside it is greyed out (an idea and what inspired it). */
   focus: Set<string> | null;
+  /** Ideas being weighed for a blend: drawn as numbered rings with a preview of where it lands. */
+  tray: Array<{ id: string; weight: number }>;
   /** `add` is true for shift-, cmd- or ctrl-click, which adds to or removes from the selection. */
   onSelect: (id: string | null, add: boolean) => void;
   onHover: (hover: { id: string; x: number; y: number } | null) => void;
@@ -41,15 +43,17 @@ const COLORS = {
   original: "236, 240, 245",
   iteration: "122, 162, 255",
   edge: "122, 162, 255",
+  blend: "255, 177, 79",
+  final: "255, 214, 102",
 };
 
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
-export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover }: Props) {
+export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ axes, ideas, mode, selectedIds, focus, onSelect, onHover });
-  props.current = { axes, ideas, mode, selectedIds, focus, onSelect, onHover };
+  const props = useRef({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover });
+  props.current = { axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover };
 
   const view = useRef({
     yaw: DEFAULT_YAW,
@@ -84,7 +88,7 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
 
     const draw = (now: number) => {
       const v = view.current;
-      const { axes, ideas, mode, selectedIds, focus } = props.current;
+      const { axes, ideas, mode, selectedIds, focus, tray } = props.current;
       const lit = (id: string) => (focus === null || focus.has(id) ? 1 : DIMMED);
 
       // Ease the camera into place for the 2D view.
@@ -204,7 +208,11 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
       // connected, the more solid its lines.
       const links: Array<{ from: string; to: string }> = [];
       for (const idea of placed) {
-        for (const parentId of idea.parentIds) if (v.shown.has(parentId)) links.push({ from: parentId, to: idea.id });
+        for (const parentId of idea.parentIds) {
+          // A blend's sources get their own weighted arrows below.
+          if (idea.blend?.sources.some((s) => s.ideaId === parentId)) continue;
+          if (v.shown.has(parentId)) links.push({ from: parentId, to: idea.id });
+        }
       }
       const degree = new Map<string, number>();
       for (const { from, to } of links) {
@@ -239,6 +247,60 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
         ctx.fill();
       }
 
+      // Arrows from each source into its blend, as thick as the source's weight.
+      const arrow = (from: Vec3, to: Vec3, rgb: string, weight: number, dashed: boolean, dim = 1) => {
+        const a = project(from);
+        const b = project(to);
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < 14) return;
+        const ux = (b.x - a.x) / len;
+        const uy = (b.y - a.y) / len;
+        // Stop short of both points so the arrowhead sits just outside the blend.
+        const sx = a.x + ux * 7;
+        const sy = a.y + uy * 7;
+        const ex = b.x - ux * 10;
+        const ey = b.y - uy * 10;
+        const alpha = (0.35 + 0.6 * weight) * fade((a.depth + b.depth) / 2) * dim;
+        const width = 1 + 4 * weight;
+        ctx.save();
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+        ctx.fillStyle = `rgba(${rgb}, ${alpha})`;
+        ctx.lineWidth = width;
+        if (dashed) ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex - ux * width, ey - uy * width);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const head = 7 + 2 * width;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - ux * head - uy * head * 0.55, ey - uy * head + ux * head * 0.55);
+        ctx.lineTo(ex - ux * head + uy * head * 0.55, ey - uy * head - ux * head * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+      for (const idea of placed) {
+        if (!idea.blend) continue;
+        const to = v.shown.get(idea.id);
+        if (!to) continue;
+        for (const s of idea.blend.sources) {
+          const from = v.shown.get(s.ideaId);
+          if (from) arrow(from.pos, to.pos, COLORS.blend, s.weight, false, Math.min(lit(s.ideaId), lit(idea.id)));
+        }
+      }
+
+      // A live preview of the blend being weighed: where it would land.
+      const traySources = tray.map((t) => ({ w: t.weight, at: v.shown.get(t.id) })).filter((t) => t.at);
+      let ghost: Projected | null = null;
+      if (traySources.length >= 2) {
+        const total = traySources.reduce((sum, t) => sum + t.w, 0);
+        const centre = [0, 1, 2].map((k) => traySources.reduce((sum, t) => sum + t.w * t.at!.pos[k], 0) / total) as Vec3;
+        for (const t of traySources) arrow(t.at!.pos, centre, COLORS.blend, t.w / total, true);
+        ghost = project(centre);
+      }
+
       // Points, far ones first so near ones sit on top.
       const drawn = placed
         .map((idea) => ({ idea, p: project(v.shown.get(idea.id)!.pos), born: v.shown.get(idea.id)!.born }))
@@ -249,9 +311,36 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
         const alpha = fade(p.depth) * lit(idea.id);
         const grow = Math.min(1, (now - born) / 350);
         const iteration = idea.parentIds.length > 0;
-        const radius = (iteration ? 3.6 : 4.2) * (0.4 + 0.6 * grow);
-        const rgb = iteration ? COLORS.iteration : COLORS.original;
+        const radius = (idea.blend ? 5.2 : iteration ? 3.6 : 4.2) * (0.4 + 0.6 * grow);
+        const rgb = idea.final ? COLORS.final : idea.blend ? COLORS.blend : iteration ? COLORS.iteration : COLORS.original;
         const active = selectedIds.includes(idea.id) || idea.id === v.hoverId;
+        const trayIndex = tray.findIndex((t) => t.id === idea.id);
+
+        if (idea.final) {
+          // Two gold rings mark a final idea.
+          ctx.save();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = `rgba(${COLORS.final}, ${0.9 * alpha})`;
+          for (const r of [radius + 4, radius + 8]) {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (trayIndex >= 0) {
+          // A numbered badge matching the row in the Blend panel.
+          ctx.save();
+          ctx.fillStyle = `rgba(${COLORS.blend}, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x - radius - 9, p.y - radius - 9, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#0a0c0f";
+          ctx.font = "700 10px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(String(trayIndex + 1), p.x - radius - 9, p.y - radius - 5.5);
+          ctx.restore();
+        }
 
         if (active) {
           ctx.strokeStyle = `rgba(${COLORS.iteration}, ${0.9 * alpha})`;
@@ -260,7 +349,18 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
           ctx.stroke();
         }
         ctx.beginPath();
-        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        if (idea.blend) {
+          // A diamond, so a blend reads without colour too. It pulses while the AI writes it.
+          const pulse = idea.blend.status === "writing" ? 1 + 0.25 * Math.sin(now / 160) : 1;
+          const r = radius * 1.35 * pulse;
+          ctx.moveTo(p.x, p.y - r);
+          ctx.lineTo(p.x + r, p.y);
+          ctx.lineTo(p.x, p.y + r);
+          ctx.lineTo(p.x - r, p.y);
+          ctx.closePath();
+        } else {
+          ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        }
         if (idea.placement === "estimate") {
           ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
           ctx.stroke();
@@ -272,7 +372,31 @@ export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover
         ctx.font = `${active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
         ctx.textAlign = "left";
         ctx.fillStyle = `rgba(${COLORS.text}, ${(active ? 1 : 0.86) * alpha * grow})`;
-        ctx.fillText(idea.title.length > 28 ? `${idea.title.slice(0, 27)}…` : idea.title, p.x + 9, p.y + 4);
+        const label = `${idea.final ? "★ " : ""}${idea.title}`;
+        ctx.fillText(label.length > 28 ? `${label.slice(0, 27)}…` : label, p.x + (idea.final ? 15 : 9), p.y + 4);
+      }
+
+      if (ghost) {
+        const r = 8;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = `rgba(${COLORS.blend}, 0.95)`;
+        ctx.fillStyle = `rgba(${COLORS.blend}, 0.18)`;
+        ctx.beginPath();
+        ctx.moveTo(ghost.x, ghost.y - r);
+        ctx.lineTo(ghost.x + r, ghost.y);
+        ctx.lineTo(ghost.x, ghost.y + r);
+        ctx.lineTo(ghost.x - r, ghost.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = "600 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillStyle = `rgba(${COLORS.blend}, 1)`;
+        ctx.fillText("New blend lands here", ghost.x + 12, ghost.y + 4);
+        ctx.restore();
       }
 
       frame = requestAnimationFrame(draw);
