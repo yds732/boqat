@@ -16,6 +16,7 @@ import { attachSockets, createOutbox, type ColliderServer } from "./sockets";
 import { Store } from "./store";
 import { loadChallenges, loadDeck, loadSeedPlayers } from "./wildcards";
 import type { Placer } from "./workspace/placer";
+import type { Blender } from "./workspace/blender";
 import { attachWorkspace, type WorkspaceNamespace } from "./workspace/sockets";
 import { Workspace } from "./workspace/workspace";
 import { attachWrapUp, type WrapUpNamespace } from "./summary/sockets";
@@ -40,6 +41,8 @@ export interface AppOptions {
   wrapUpWriter?: WrapUpWriter | null;
   /** Suggests the starter map, or null to use the template. */
   starterWriter?: StarterWriter | null;
+  /** Writes blended ideas and README wrap-ups, or null for plain text. */
+  blender?: Blender | null;
 }
 
 export interface RunningApp {
@@ -98,6 +101,7 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   let mindMap: MindMap | undefined;
   const workspace = new Workspace({
     placer: opts.placer ?? null,
+    blender: opts.blender ?? null,
     isProfane: createProfanityCheck(),
     onChange: (state) => {
       workspaceNsp.emit("ws:state", state);

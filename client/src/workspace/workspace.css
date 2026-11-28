@@ -245,3 +245,51 @@ div.coords.muted { display: block; border: 0; background: none; font-size: 12px;
   border-radius: 999px; padding: 5px 14px; white-space: nowrap; max-width: calc(100% - 32px);
 }
 .focus-banner strong { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Blends and final ideas ---------- */
+:root { --blend: #ffb14f; --final: #ffd666; }
+.dot-blend { background: var(--blend); border-radius: 1px; transform: rotate(45deg) scale(0.85); }
+.dot-final { background: var(--final); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--final); }
+.blend-tray { background: color-mix(in srgb, var(--blend) 7%, var(--panel)); }
+.blend-tray h2 { color: var(--blend); }
+.tray-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.tray-item { display: flex; flex-direction: column; gap: 6px; }
+.tray-row { display: flex; align-items: center; gap: 8px; }
+.tray-badge { width: 18px; height: 18px; border-radius: 50%; background: var(--blend); color: var(--accent-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; }
+.tray-title { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.tray-share { font: 600 13px var(--mono); color: var(--blend); min-width: 3.2em; text-align: right; }
+.tray-remove { font-size: 16px; line-height: 1; padding: 0 2px; }
+.tray-bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.tray-bar i { display: block; height: 100%; background: var(--blend); transition: width 120ms; }
+input.weight { width: 100%; accent-color: var(--blend); }
+.blend-go { background: var(--blend); border-color: var(--blend); }
+.in-tray { border-color: var(--blend); color: var(--blend); }
+.recipe { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 10px 12px; }
+.recipe-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--blend); }
+.recipe-row { display: flex; flex-direction: column; gap: 4px; }
+.recipe-line { display: flex; gap: 8px; align-items: baseline; }
+.recipe-line .link { color: var(--text); text-align: left; }
+.recipe-pct { font: 600 12px var(--mono); color: var(--blend); min-width: 2.8em; }
+.recipe-takes { font-size: 12px; color: #c9cfd8; }
+.final-badge { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--final); color: var(--accent-ink); vertical-align: 2px; }
+.final-on { background: var(--final); border-color: var(--final); }
+
+/* README viewer */
+.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: grid; place-items: center; z-index: 20; padding: 16px; }
+.modal { width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.modal-body { overflow-y: auto; padding: 8px 28px 28px; }
+.markdown h1 { font-size: 24px; letter-spacing: -0.02em; margin: 18px 0 8px; }
+.markdown h2 { font-size: 17px; margin: 26px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.markdown h3 { font-size: 14px; margin: 18px 0 4px; color: var(--blend); }
+.markdown p { margin: 6px 0; color: #c9cfd8; }
+.markdown blockquote { margin: 6px 0 10px; padding-left: 12px; border-left: 3px solid var(--final); color: var(--muted); }
+.markdown ul { margin: 6px 0; padding-left: 20px; color: #c9cfd8; }
+.markdown li { margin: 3px 0; }
+.markdown strong { color: var(--text); }
+.markdown table { border-collapse: collapse; margin: 8px 0; font-size: 13px; width: 100%; }
+.markdown th, .markdown td { border: 1px solid var(--line-strong); padding: 6px 10px; text-align: left; vertical-align: top; }
+.markdown th { background: var(--raise); font-weight: 600; }
+.markdown pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font: 12px var(--mono); overflow-x: auto; }
+.markdown code { font: 12px var(--mono); background: var(--raise); padding: 1px 4px; border-radius: 4px; }
+.md-diagram summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 6px 0; }

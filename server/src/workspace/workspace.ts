@@ -10,19 +10,26 @@ import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   AXIS_RANGE,
+  BLEND,
   LIMITS,
   MAX_AXES,
   MIN_IDEAS_TO_PLOT,
+  type BlendSource,
   type Vec3,
+  WEIGHT_RANGE,
   type WorkspaceState,
   type WsAck,
   type WsIdea,
 } from "@idea-collider/shared/workspace";
 import type { ProfanityCheck } from "../profanity";
 import type { Placer, PlaceRequest } from "./placer";
+import type { Blender } from "./blender";
+import { buildReadme, fallbackWrapUp, lineage, wrapUpRequest } from "./readme";
 
 export interface WorkspaceOptions {
   placer: Placer | null;
+  /** Writes blended ideas and README wrap-ups, or null for plain fallback text. */
+  blender?: Blender | null;
   isProfane: ProfanityCheck;
   onChange: (state: WorkspaceState) => void;
   /** Where to save the workspace so it survives a restart. Leave out to keep it in memory only. */
@@ -78,6 +85,10 @@ export class Workspace {
   private queue: Promise<void> = Promise.resolve();
   private running = false;
   private rerun = false;
+  /** AI writing in the background (blends and READMEs), so settled() can wait for it. */
+  private writing = new Set<Promise<void>>();
+  /** The latest README request per idea, so an older answer never overwrites a newer one. */
+  private readmeTickets = new Map<string, object>();
 
   constructor(private readonly opts: WorkspaceOptions) {
     this.load();
@@ -156,6 +167,8 @@ export class Workspace {
       if (!inspires.includes(other.id) && has) other.parentIds = other.parentIds.filter((p) => p !== idea.id);
     }
     this.changed();
+    this.refreshReadmes(idea.id);
+    for (const id of inspires) this.refreshReadmes(id);
     return { ok: true, id: idea.id };
   }
 
@@ -167,11 +180,14 @@ export class Workspace {
     if (!checked.ok) return checked.ack;
     idea.title = checked.title;
     idea.details = checked.details;
-    this.raw.delete(idea.id);
-    this.rawBy.delete(idea.id);
-    this.generation++;
+    if (!idea.blend) {
+      this.raw.delete(idea.id);
+      this.rawBy.delete(idea.id);
+      this.generation++;
+    }
     this.changed();
     this.schedule();
+    this.refreshReadmes(idea.id);
     return { ok: true, id: idea.id };
   }
 
@@ -182,6 +198,7 @@ export class Workspace {
   move(_userId: string, ideaId: unknown, rawPosition: unknown): WsAck {
     const idea = this.ideas.find((i) => i.id === ideaId);
     if (!idea) return { ok: false, error: "That idea no longer exists." };
+    if (idea.blend) return { ok: false, error: "A blend sits between its ideas. Change the weights by making a new blend." };
     if (!idea.position) return { ok: false, error: "Wait until the idea has been placed." };
     if (rawPosition === null) {
       this.manual.delete(idea.id);
@@ -195,6 +212,144 @@ export class Workspace {
     this.applyPositions();
     this.changed();
     return { ok: true, id: idea.id };
+  }
+
+  // ---------- Blends and final ideas ----------
+
+  /**
+   * Combines 2 to 4 placed ideas into a new one at the weighted average of their
+   * positions. The AI writes its title and details in the background.
+   */
+  blend(userId: string, rawSources: unknown): WsAck {
+    const author = this.users.get(userId);
+    if (!author) return { ok: false, error: "Join first." };
+    if (!Array.isArray(rawSources)) return { ok: false, error: "Pick the ideas to blend." };
+    if (rawSources.length < BLEND.min || rawSources.length > BLEND.max) {
+      return { ok: false, error: `Blend ${BLEND.min} to ${BLEND.max} ideas.` };
+    }
+    const picked: Array<{ idea: WsIdea; weight: number }> = [];
+    for (const raw of rawSources as Array<{ ideaId?: unknown; weight?: unknown }>) {
+      const idea = this.ideas.find((i) => i.id === raw?.ideaId);
+      if (!idea) return { ok: false, error: "One of those ideas no longer exists." };
+      if (picked.some((p) => p.idea === idea)) return { ok: false, error: "Pick each idea only once." };
+      if (idea.final) return { ok: false, error: `"${idea.title}" is final, so it isn't blended any more.` };
+      if (!idea.position) return { ok: false, error: "Wait until every idea has been placed." };
+      const w = raw?.weight;
+      if (typeof w !== "number" || !Number.isFinite(w) || w < WEIGHT_RANGE.min || w > WEIGHT_RANGE.max) {
+        return { ok: false, error: `Give each idea a weight from ${WEIGHT_RANGE.min} to ${WEIGHT_RANGE.max}.` };
+      }
+      picked.push({ idea, weight: w });
+    }
+    const total = picked.reduce((sum, p) => sum + p.weight, 0);
+    const sources: BlendSource[] = picked.map((p) => ({ ideaId: p.idea.id, weight: round(p.weight / total), takes: "" }));
+    // Rounding can leave the shares a hair off 1: give the difference to the heaviest.
+    const heaviest = sources.reduce((a, b) => (b.weight > a.weight ? b : a));
+    heaviest.weight = round(heaviest.weight + 1 - sources.reduce((sum, s) => sum + s.weight, 0));
+
+    const fallback = this.fallbackBlend(sources);
+    const idea: WsIdea = {
+      id: randomUUID().slice(0, 8),
+      title: fallback.title,
+      details: fallback.details,
+      authorId: userId,
+      authorName: author,
+      // Its sources are also its links, so the inspirations view and links editor see them.
+      parentIds: sources.map((src) => src.ideaId),
+      position: null,
+      placement: "blend",
+      blend: { sources, status: this.opts.blender ? "writing" : "ready" },
+      createdAt: Date.now(),
+    };
+    this.ideas.push(idea);
+    this.applyPositions();
+    this.changed();
+    if (this.opts.blender) this.background(() => this.writeBlend(idea));
+    return { ok: true, id: idea.id };
+  }
+
+  /** Anyone can mark an idea final, or take the mark off. A final idea gets a README. */
+  setFinal(ideaId: unknown, final: unknown): WsAck {
+    const idea = this.ideas.find((i) => i.id === ideaId);
+    if (!idea) return { ok: false, error: "That idea no longer exists." };
+    if (final === true) {
+      idea.final = true;
+      this.startReadme(idea);
+    } else {
+      delete idea.final;
+      delete idea.readme;
+    }
+    this.changed();
+    return { ok: true, id: idea.id };
+  }
+
+  private fallbackBlend(sources: BlendSource[]): { title: string; details: string } {
+    const named = sources
+      .map((s) => ({ s, idea: this.ideas.find((i) => i.id === s.ideaId)! }))
+      .sort((a, b) => b.s.weight - a.s.weight);
+    const title = named
+      .slice(0, 2)
+      .map((n) => n.idea.title)
+      .join(" × ")
+      .slice(0, LIMITS.title);
+    const list = named.map((n) => `${n.idea.title} (${Math.round(n.s.weight * 100)}%)`);
+    const details = `A blend of ${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}.`.slice(0, LIMITS.details);
+    return { title, details };
+  }
+
+  private async writeBlend(idea: WsIdea): Promise<void> {
+    const blend = idea.blend!;
+    const order = [...blend.sources].sort((a, b) => b.weight - a.weight);
+    const text = await this.opts.blender!.blend({
+      prompt: this.prompt,
+      axes: [...this.axes],
+      sources: order.map((s) => {
+        const src = this.ideas.find((i) => i.id === s.ideaId)!;
+        return { title: src.title, details: src.details, weight: s.weight };
+      }),
+    });
+    if (!this.ideas.includes(idea)) return; // reset meanwhile
+    if (text) {
+      idea.title = text.title;
+      idea.details = text.details;
+      order.forEach((s, i) => (s.takes = text.takes[i] ?? ""));
+    }
+    blend.status = "ready";
+    this.changed();
+    this.refreshReadmes(idea.id);
+  }
+
+  private startReadme(idea: WsIdea): void {
+    const markdown = (wrapUp = fallbackWrapUp(this.ideas, idea)) =>
+      buildReadme({ prompt: this.prompt, axes: this.axes, ideas: this.ideas, final: idea, wrapUp, date: new Date() });
+    if (!this.opts.blender) {
+      idea.readme = { status: "ready", markdown: markdown() };
+      return;
+    }
+    const ticket = {};
+    this.readmeTickets.set(idea.id, ticket);
+    idea.readme = { status: "writing", markdown: "" };
+    const req = wrapUpRequest(this.prompt, this.axes, this.ideas, idea);
+    this.background(async () => {
+      const wrapUp = await this.opts.blender!.wrapUp(req);
+      // Dropped if the idea was un-marked, reset, or the README was started again meanwhile.
+      if (!this.ideas.includes(idea) || !idea.final || this.readmeTickets.get(idea.id) !== ticket) return;
+      idea.readme = { status: "ready", markdown: markdown(wrapUp ?? undefined) };
+      this.changed();
+    });
+  }
+
+  /** Rewrites the README of every final idea whose chain includes this idea. */
+  private refreshReadmes(changedId: string): void {
+    for (const idea of this.ideas) {
+      if (idea.final && lineage(this.ideas, idea.id).some((i) => i.id === changedId)) this.startReadme(idea);
+    }
+  }
+
+  private background(task: () => Promise<void>): void {
+    const p = task()
+      .catch((err) => console.error("Idea Space background task failed:", err))
+      .finally(() => this.writing.delete(p));
+    this.writing.add(p);
   }
 
   reset(): void {
@@ -225,9 +380,10 @@ export class Workspace {
   /** Resolves once every idea that can be placed has been placed. For tests and shutdown. */
   async settled(): Promise<void> {
     let last: Promise<void> | undefined;
-    while (last !== this.queue) {
+    while (last !== this.queue || this.writing.size > 0) {
       last = this.queue;
       await last;
+      await Promise.all([...this.writing]);
     }
   }
 
@@ -305,12 +461,14 @@ export class Workspace {
       if (this.axes.length === 0 || this.ideas.length < MIN_IDEAS_TO_PLOT) {
         for (const idea of this.ideas) {
           idea.position = null;
-          idea.placement = "waiting";
+          if (!idea.blend) idea.placement = "waiting";
         }
         this.changed();
         return;
       }
-      const pending = this.scales ? this.ideas.filter((i) => !this.raw.has(i.id)) : [...this.ideas];
+      // Blends are never scored: they sit between their sources.
+      const scorable = this.ideas.filter((i) => !i.blend);
+      const pending = this.scales ? scorable.filter((i) => !this.raw.has(i.id)) : scorable;
       if (pending.length === 0) return;
 
       const generation = this.generation;
@@ -412,6 +570,7 @@ export class Workspace {
         idea.placement = "manual";
         continue;
       }
+      if (idea.blend) continue;
       const raw = this.raw.get(idea.id);
       if (!raw) continue;
       const position: Vec3 = [0, 0, 0];
@@ -421,6 +580,15 @@ export class Workspace {
       });
       idea.position = position;
       idea.placement = this.rawBy.get(idea.id) ?? "estimate";
+    }
+    // Blends last, oldest first, so a blend of blends uses its sources' fresh spots.
+    for (const idea of [...this.ideas].filter((i) => i.blend).sort((a, b) => a.createdAt - b.createdAt)) {
+      const placed = idea.blend!.sources
+        .map((s) => ({ w: s.weight, pos: this.ideas.find((i) => i.id === s.ideaId)?.position ?? null }))
+        .filter((s): s is { w: number; pos: Vec3 } => s.pos !== null);
+      const total = placed.reduce((sum, s) => sum + s.w, 0);
+      idea.position =
+        total > 0 ? ([0, 1, 2].map((k) => round(placed.reduce((sum, s) => sum + s.w * s.pos[k], 0) / total)) as Vec3) : null;
     }
   }
 
@@ -473,6 +641,9 @@ export class Workspace {
       // Older saves could hold positions beyond the cube.
       for (const idea of this.ideas) if (idea.position) idea.position = idea.position.map((v) => round(clampToRange(v))) as Vec3;
       for (const idea of this.ideas) if (idea.placement === "placing") idea.placement = "waiting";
+      // Writing that was cut off by a restart: blends keep their plain text, READMEs are written again.
+      for (const idea of this.ideas) if (idea.blend?.status === "writing") idea.blend.status = "ready";
+      for (const idea of this.ideas) if (idea.final && idea.readme?.status !== "ready") this.startReadme(idea);
       this.schedule();
     } catch {
       // Nothing saved yet.

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   AXIS_RANGE,
+  BLEND,
   LIMITS,
   MAX_AXES,
   MIN_IDEAS_TO_PLOT,
@@ -17,6 +18,7 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
+import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
 
 // Connects only once the page is listening (see App), so the state the server
@@ -53,6 +55,9 @@ export function App() {
   /** The idea whose inspirations are shown, with everything else greyed out. */
   const [focusId, setFocusId] = useState<string | null>(null);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** Blend weights (1..100) for selected ideas, kept while they stay selected. */
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const [readmeId, setReadmeId] = useState<string | null>(null);
 
   useEffect(() => {
     const join = (name: string, userId?: string) =>
@@ -92,6 +97,9 @@ export function App() {
   const hovered = hover ? ideas.find((i) => i.id === hover.id) ?? null : null;
   const focusIdea = focusId ? ideas.find((i) => i.id === focusId) ?? null : null;
   const focus = useMemo(() => (focusIdea ? inspirationsOf(focusIdea.id, ideas) : null), [focusIdea, ideas]);
+  const readmeIdea = readmeId ? ideas.find((i) => i.id === readmeId && i.final) ?? null : null;
+  // Two to four selected ideas can be blended: they become the tray, weighted.
+  const tray = selectedMany.length >= BLEND.min ? selectedMany.map((i) => ({ id: i.id, weight: weights[i.id] ?? DEFAULT_WEIGHT })) : [];
 
   /** A plain click selects just that idea; with `add`, it toggles it in the selection. */
   const select = (id: string | null, add = false) => {
@@ -141,11 +149,32 @@ export function App() {
             onFocus={(on) => setFocusId(on ? selected.id : null)}
             onClose={() => select(null)}
             onSelect={(id) => select(id)}
+            onReadme={() => setReadmeId(selected.id)}
           />
         )}
 
         {ready && selectedMany.length > 0 && (
           <ManySection key={liveSelection.join(",")} selected={selectedMany} onRemove={(id) => select(id, true)} onClose={() => select(null)} onSelect={(id) => select(id)} />
+        )}
+
+        {ready && tray.length > 0 && (
+          <BlendSection
+            tray={tray}
+            ideas={ideas}
+            onWeight={(id, weight) => setWeights((w) => ({ ...w, [id]: weight }))}
+            onEven={() => setWeights({})}
+            onRemove={(id) => select(id, true)}
+            onSelect={(id) => select(id)}
+            onBlend={(sources, done) =>
+              socket.emit("ws:blend", { sources: sources.map((t) => ({ ideaId: t.id, weight: t.weight })) }, (res) => {
+                done(res);
+                if (res.ok && res.id) {
+                  setWeights({});
+                  select(res.id);
+                }
+              })
+            }
+          />
         )}
 
         {ready && <AddSection />}
@@ -186,7 +215,16 @@ export function App() {
           </div>
         </div>
 
-        <Space axes={state.axes} ideas={ideas} mode={mode} selectedIds={liveSelection} focus={focus} onSelect={select} onHover={setHover} />
+        <Space
+          axes={state.axes}
+          ideas={ideas}
+          mode={mode}
+          selectedIds={liveSelection}
+          focus={focus}
+          tray={tray}
+          onSelect={select}
+          onHover={setHover}
+        />
 
         {focusIdea && (
           <div className="focus-banner">
@@ -216,13 +254,19 @@ export function App() {
             <i className="dot dot-iteration" /> Iteration
           </span>
           <span>
+            <i className="dot dot-blend" /> Blend
+          </span>
+          <span>
+            <i className="dot dot-final" /> Final
+          </span>
+          <span>
             <i className="dot dot-estimate" /> Estimated spot
           </span>
           <span>
             <i className="arrow-key" /> Inspired
           </span>
           <span className="legend-hint">
-            Shift-click to select several ·{" "}
+            Shift-click several to blend or iterate ·{" "}
             {mode === "3d" ? "Drag to rotate · scroll to zoom" : `Fainter = further back${state.axes[2] ? ` on ${state.axes[2]}` : ""}`}
           </span>
         </div>
@@ -236,6 +280,7 @@ export function App() {
           </div>
         )}
       </main>
+      {readmeIdea && <ReadmeModal idea={readmeIdea} onClose={() => setReadmeId(null)} />}
     </div>
   );
 }
@@ -448,6 +493,7 @@ function SelectedSection({
   onFocus,
   onClose,
   onSelect,
+  onReadme,
 }: {
   idea: WsIdea;
   axes: string[];
@@ -457,10 +503,16 @@ function SelectedSection({
   onFocus: (on: boolean) => void;
   onClose: () => void;
   onSelect: (id: string) => void;
+  onReadme: () => void;
 }) {
   const [action, setAction] = useState<"none" | "edit" | "iterate" | "move" | "links">("none");
   const inspiredBy = idea.parentIds.map((id) => ideas.find((i) => i.id === id)).filter((i): i is WsIdea => i !== undefined);
   const inspires = ideas.filter((i) => i.parentIds.includes(idea.id));
+  const setFinal = (final: boolean) => {
+    socket.emit("ws:final", { ideaId: idea.id, final }, (res) => {
+      if (res.ok && final) onReadme();
+    });
+  };
 
   return (
     <section className="section selected">
@@ -470,19 +522,42 @@ function SelectedSection({
           Close
         </button>
       </div>
-      <div className="selected-title">{idea.title}</div>
+      <div className="selected-title">
+        {idea.final && <span className="final-badge">★ Final</span>}
+        {idea.title}
+      </div>
       <div className="selected-meta">
         by {idea.authorName}
         {mine && " (you)"} · {placementLabel(idea)}
       </div>
       {idea.details && <p className="selected-body">{idea.details}</p>}
       <Coordinates idea={idea} axes={axes} />
-      <Relation label="Inspired by" ideas={inspiredBy} onSelect={onSelect} />
+      <Recipe idea={idea} ideas={ideas} onSelect={onSelect} />
+      <Relation
+        label={idea.blend ? "Also inspired by" : "Inspired by"}
+        ideas={inspiredBy.filter((p) => !idea.blend?.sources.some((s) => s.ideaId === p.id))}
+        onSelect={onSelect}
+      />
       <Relation label="Inspired" ideas={inspires} onSelect={onSelect} />
 
       <button className={`ghost wide ${focused ? "on" : ""}`} onClick={() => onFocus(!focused)}>
         {focused ? "Show everything" : "Show only its inspirations"}
       </button>
+
+      {idea.final ? (
+        <div className="row">
+          <button className="primary final-on" onClick={onReadme}>
+            {idea.readme?.status === "ready" ? "Open README" : "Writing README…"}
+          </button>
+          <button className="ghost" onClick={() => setFinal(false)}>
+            Not final
+          </button>
+        </div>
+      ) : (
+        <button className="ghost wide" disabled={idea.blend?.status === "writing"} onClick={() => setFinal(true)}>
+          ★ Mark as final idea and write its README
+        </button>
+      )}
 
       {action === "none" && (
         <div className="row">
@@ -492,7 +567,7 @@ function SelectedSection({
           <button className="ghost" onClick={() => setAction("edit")}>
             Edit
           </button>
-          {idea.position && (
+          {idea.position && !idea.blend && (
             <button className="ghost" onClick={() => setAction("move")}>
               Move
             </button>
@@ -784,8 +859,15 @@ function IdeaList({
               onMouseDown={(e) => e.shiftKey && e.preventDefault()}
               onClick={(e) => onSelect(idea.id, e.shiftKey || e.metaKey || e.ctrlKey)}
             >
-              <i className={`dot ${idea.parentIds.length > 0 ? "dot-iteration" : "dot-original"} ${idea.placement === "estimate" ? "dot-hollow" : ""}`} />
-              <span className="idea-row-title">{idea.title}</span>
+              <i
+                className={`dot ${idea.final ? "dot-final" : idea.blend ? "dot-blend" : idea.parentIds.length > 0 ? "dot-iteration" : "dot-original"} ${
+                  idea.placement === "estimate" ? "dot-hollow" : ""
+                }`}
+              />
+              <span className="idea-row-title">
+                {idea.final && "★ "}
+                {idea.title}
+              </span>
               <span className="idea-row-meta">
                 {idea.position ? idea.position.slice(0, axes.length).map(fmt).join(" · ") : placementLabel(idea)}
                 {idea.authorId === userId ? " · you" : ""}
@@ -840,5 +922,7 @@ function placementLabel(idea: WsIdea): string {
       return "Placed by AI";
     case "manual":
       return "Placed by hand";
+    case "blend":
+      return idea.blend?.status === "writing" ? "Blending…" : `Blend of ${idea.blend?.sources.length ?? 0}`;
   }
 }
