@@ -21,6 +21,9 @@ import { Workspace } from "./workspace/workspace";
 import { attachWrapUp, type WrapUpNamespace } from "./summary/sockets";
 import { WrapUp } from "./summary/wrapup";
 import type { WrapUpWriter } from "./summary/writer";
+import { MindMap } from "./mindmap/mindmap";
+import { attachMindMap, type MindMapNamespace } from "./mindmap/sockets";
+import type { StarterWriter } from "./mindmap/starter";
 
 export interface AppOptions {
   /** 0 picks any free port. */
@@ -35,6 +38,8 @@ export interface AppOptions {
   placer?: Placer | null;
   /** Writes the wrap-up's summary and next steps, or null to use the template. */
   wrapUpWriter?: WrapUpWriter | null;
+  /** Suggests the starter map, or null to use the template. */
+  starterWriter?: StarterWriter | null;
 }
 
 export interface RunningApp {
@@ -44,6 +49,7 @@ export interface RunningApp {
   session: Session;
   workspace: Workspace;
   wrapUp: WrapUp;
+  mindMap: MindMap;
   port: number;
   /** For example http://192.168.1.20:3000 */
   baseUrl: string;
@@ -89,16 +95,28 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
 
   const workspaceNsp: WorkspaceNamespace = io.of("/workspace");
   let wrapUp: WrapUp | undefined;
+  let mindMap: MindMap | undefined;
   const workspace = new Workspace({
     placer: opts.placer ?? null,
     isProfane: createProfanityCheck(),
     onChange: (state) => {
       workspaceNsp.emit("ws:state", state);
+      mindMap?.sync();
       wrapUp?.sync();
     },
     file: path.join(opts.dataDir, "workspace.json"),
   });
   attachWorkspace(workspaceNsp, workspace);
+
+  // The Map stage between the 3D space and the wrap-up (/map.html).
+  const mindMapNsp: MindMapNamespace = io.of("/mindmap");
+  mindMap = new MindMap({
+    workspace: () => workspace.state(),
+    writer: opts.starterWriter ?? null,
+    onChange: (state) => mindMapNsp.emit("mm:state", state),
+    file: path.join(opts.dataDir, "mindmap.json"),
+  });
+  attachMindMap(mindMapNsp, mindMap);
 
   // The wrap-up at the end of an Idea Space session (/wrapup.html).
   const wrapUpNsp: WrapUpNamespace = io.of("/wrapup");
@@ -130,5 +148,5 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
       void io.close(() => resolve());
     });
 
-  return { app, httpServer, io, session, workspace, wrapUp, port, baseUrl, close };
+  return { app, httpServer, io, session, workspace, wrapUp, mindMap, port, baseUrl, close };
 }

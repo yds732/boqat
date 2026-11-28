@@ -11,6 +11,7 @@ import { startApp } from "./app";
 import { createAiPlacerFromEnv } from "./workspace/placer";
 import { createProfanityCheck } from "./profanity";
 import { createWrapUpWriterFromEnv } from "./summary/writer";
+import { createStarterWriterFromEnv } from "./mindmap/starter";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const clientDir = path.join(rootDir, "client");
@@ -31,10 +32,12 @@ const { app, port, baseUrl } = await startApp({
   pitch: await createPitchWriterFromEnv(createProfanityCheck()),
   placer: await createAiPlacerFromEnv(),
   wrapUpWriter: await createWrapUpWriterFromEnv(createProfanityCheck()),
+  starterWriter: await createStarterWriterFromEnv(createProfanityCheck()),
 });
 
 app.get("/", (_req, res) => res.redirect("/workspace.html"));
 app.get("/workspace", (_req, res) => res.redirect("/workspace.html"));
+app.get("/map", (_req, res) => res.redirect("/map.html"));
 app.get("/wrapup", (_req, res) => res.redirect("/wrapup.html"));
 app.get("/screen", (_req, res) => res.redirect("/screen.html"));
 app.get("/phone", (_req, res) => res.redirect("/phone.html"));
@@ -65,6 +68,7 @@ if (isProd) {
 
 console.log(`Idea Collider ${isProd ? "(production)" : "(dev)"}`);
 console.log(`  Workspace:  ${baseUrl}/workspace.html`);
+console.log(`  Map:        ${baseUrl}/map.html`);
 console.log(`  Wrap-up:    ${baseUrl}/wrapup.html`);
 console.log(`  Big screen: http://localhost:${port}/screen.html`);
 console.log(`  Phones:     ${baseUrl}/phone.html`);
