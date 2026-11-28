@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceState } from "@idea-collider/shared/workspace";
 import type { Placer, PlaceRequest } from "./placer";
@@ -70,30 +73,29 @@ describe("Workspace", () => {
     for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
     await ws.settled();
     const parent = byTitle(ws, "A");
-    expect(ws.iterate(bo, parent.id, "A plus", "adds a free bus").ok).toBe(true);
+    expect(ws.iterate(bo, [parent.id], "A plus", "adds a free bus").ok).toBe(true);
     await ws.settled();
     const child = byTitle(ws, "A plus");
-    expect(child.parentId).toBe(parent.id);
+    expect(child.parentIds).toEqual([parent.id]);
     expect(child.position).toEqual([10, -10, 0]); // 15 on a 0..10 scale would be 20: held at 10
     // The AI is told what the new idea builds on, and where that idea sits.
     const last = calls.at(-1)!;
-    expect(last.ideas[0].parent).toEqual({ title: "A", details: "", score: [0, 0, 0] });
+    expect(last.ideas[0].parents).toEqual([{ title: "A", details: "", score: [0, 0, 0] }]);
   });
 
-  it("only lets the author edit an idea, and re-plots it after the edit", async () => {
+  it("lets anyone edit an idea, and re-plots it after the edit", async () => {
     const { placer } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5], "C v2": [10, 0, 0] });
     const { ws, ann, bo } = setup(placer);
     ws.setup("p", ["Cost", "Fun", "Effort"]);
     for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
     await ws.settled();
     const c = byTitle(ws, "C");
-    expect(ws.edit(bo, c.id, "hijacked", "").ok).toBe(false);
-    expect(ws.edit(ann, c.id, "C v2", "now cheaper").ok).toBe(true);
+    expect(ws.edit(bo, c.id, "C v2", "now cheaper").ok).toBe(true);
     await ws.settled();
     expect(byTitle(ws, "C v2").position).toEqual([10, -10, -10]);
   });
 
-  it("lets only the author move an idea by hand, clamped to -10..10", async () => {
+  it("lets anyone move an idea by hand, clamped to -10..10", async () => {
     const { placer } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5] });
     const { ws, ann, bo } = setup(placer);
     ws.setup("p", ["Cost", "Fun", "Effort"]);
@@ -102,11 +104,10 @@ describe("Workspace", () => {
     const c = byTitle(ws, "C");
     expect(c.position).toEqual([0, 0, 0]);
 
-    expect(ws.move(bo, c.id, [1, 2, 3]).ok).toBe(false);
     expect(ws.move(ann, c.id, [1, 2]).ok).toBe(false); // one value per priority
     expect(ws.move(ann, c.id, [1, Number.NaN, 3]).ok).toBe(false);
     expect(ws.move(ann, "missing", [1, 2, 3]).ok).toBe(false);
-    expect(ws.move(ann, c.id, [4.5, -25, 12]).ok).toBe(true);
+    expect(ws.move(bo, c.id, [4.5, -25, 12]).ok).toBe(true); // Bo didn't write C
     expect(byTitle(ws, "C")).toMatchObject({ position: [4.5, -10, 10], placement: "manual" });
 
     // A text edit re-scores the idea but keeps the hand-set spot.
@@ -117,6 +118,75 @@ describe("Workspace", () => {
     // Null hands it back to the AI.
     expect(ws.move(ann, c.id, null).ok).toBe(true);
     expect(byTitle(ws, "C v2").placement).toBe("estimate"); // the fake AI has no score for "C v2"
+  });
+
+  it("builds one idea on several, placed near the middle of them without the AI", async () => {
+    const { ws, ann, bo } = setup(null);
+    ws.setup("p", ["Cost", "Fun"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const [a, b] = [byTitle(ws, "A"), byTitle(ws, "B")];
+    expect(ws.iterate(bo, [a.id, b.id, a.id], "A and B", "").ok).toBe(true);
+    await ws.settled();
+    const ab = byTitle(ws, "A and B");
+    expect(ab.parentIds).toEqual([a.id, b.id]); // duplicates dropped
+    expect(ab.position).not.toBeNull();
+    expect(ws.iterate(bo, [], "nothing", "").ok).toBe(false);
+    expect(ws.iterate(bo, [a.id, "missing"], "half", "").ok).toBe(false);
+  });
+
+  it("tells the AI about every idea an iteration builds on", async () => {
+    const { placer, calls } = fakePlacer({ A: [0, 0], B: [10, 10], C: [5, 5], AB: [5, 0] });
+    const { ws, ann } = setup(placer);
+    ws.setup("p", ["Cost", "Fun"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    ws.iterate(ann, [byTitle(ws, "A").id, byTitle(ws, "B").id], "AB", "");
+    await ws.settled();
+    expect(calls.at(-1)!.ideas[0].parents?.map((p) => p.title)).toEqual(["A", "B"]);
+  });
+
+  it("replaces an idea's links in both directions, without moving anything", async () => {
+    const { ws, ann } = setup(null);
+    ws.setup("p", ["Cost"]);
+    for (const t of ["A", "B", "C", "D"]) ws.add(ann, t, "");
+    await ws.settled();
+    const id = (t: string) => byTitle(ws, t).id;
+    ws.iterate(ann, [id("A")], "E", "");
+    await ws.settled();
+    const before = ws.state().ideas.map((i) => i.position);
+
+    // C: inspired by A and B, and inspires D and E.
+    expect(ws.connect(id("C"), [id("A"), id("B")], [id("D"), id("E")]).ok).toBe(true);
+    expect(byTitle(ws, "C").parentIds).toEqual([id("A"), id("B")]);
+    expect(byTitle(ws, "D").parentIds).toEqual([id("C")]);
+    expect(byTitle(ws, "E").parentIds).toEqual([id("A"), id("C")]);
+
+    // Turn C -> E round and drop D: C is now inspired by E, and inspires nothing.
+    expect(ws.connect(id("C"), [id("E")], []).ok).toBe(true);
+    expect(byTitle(ws, "C").parentIds).toEqual([id("E")]);
+    expect(byTitle(ws, "D").parentIds).toEqual([]);
+    expect(byTitle(ws, "E").parentIds).toEqual([id("A")]);
+    expect(ws.state().ideas.map((i) => i.position)).toEqual(before);
+
+    expect(ws.connect(id("C"), [id("C")], []).ok).toBe(false); // itself
+    expect(ws.connect(id("C"), [id("A")], [id("A")]).ok).toBe(false); // both ways
+    expect(ws.connect(id("C"), ["missing"], []).ok).toBe(false);
+    expect(ws.connect("missing", [], []).ok).toBe(false);
+  });
+
+  it("reads older saves, where an idea had a single parentId", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ws-save-"));
+    const file = path.join(dir, "workspace.json");
+    const idea = (id: string, parentId: string | null) => ({
+      id, title: id, details: "", authorId: "u", authorName: "Ann", parentId, position: [0, 0, 30], placement: "ai", createdAt: 1,
+    });
+    writeFileSync(file, JSON.stringify({ prompt: "p", axes: ["Cost"], ideas: [idea("a", null), idea("b", "a")], users: [["u", "Ann"]], raw: [], rawBy: [], scales: null }));
+    const ws = new Workspace({ placer: null, isProfane: () => false, onChange: () => {}, file });
+    expect(ws.state().ideas.map((i) => i.parentIds)).toEqual([[], ["a"]]);
+    expect(ws.state().ideas.every((i) => !("parentId" in i))).toBe(true);
+    expect(ws.state().ideas[0].position).toEqual([0, 0, 10]); // clamped
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("can't move an idea before it has been placed", () => {

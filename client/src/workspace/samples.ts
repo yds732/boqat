@@ -137,7 +137,7 @@ export async function loadSample({ scenario, people, iterations, onProgress }: L
         const socket = await socketFor(idea.by);
         const payload = { title: idea.title, details: idea.details };
         const ack = idea.iterates
-          ? await ackOf<WsAck>((cb) => socket.emit("ws:iterate", { parentId: ids[idea.iterates!], ...payload }, cb))
+          ? await ackOf<WsAck>((cb) => socket.emit("ws:iterate", { parentIds: [ids[idea.iterates!]], ...payload }, cb))
           : await ackOf<WsAck>((cb) => socket.emit("ws:add", payload, cb));
         if (ack.ok && ack.id) {
           ids[idea.key] = ack.id;

@@ -35,7 +35,7 @@ interface Idea {
 }
 interface Scenario { id: string; prompt: string; axes: string[]; about?: string; ideas: Idea[] }
 interface Dataset { authors: Record<string, { name: string; style: string }>; scenarios: Scenario[] }
-interface WsIdea { id: string; title: string; authorName: string; parentId: string | null; position: number[] | null; placement: string }
+interface WsIdea { id: string; title: string; authorName: string; parentIds: string[]; position: number[] | null; placement: string }
 interface State { prompt: string; axes: string[]; ideas: WsIdea[]; calibrated: boolean; aiAvailable: boolean }
 type Ack = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -184,7 +184,7 @@ async function main() {
       const socket = await socketFor(idea.by);
       const payload = { title: idea.title, details: idea.details };
       const ack = idea.iterates
-        ? await emit<Ack>(socket, "ws:iterate", { parentId: ids.get(idea.iterates), ...payload })
+        ? await emit<Ack>(socket, "ws:iterate", { parentIds: [ids.get(idea.iterates)!], ...payload })
         : await emit<Ack>(socket, "ws:add", payload);
       if (ack.ok && ack.id) {
         ids.set(idea.key, ack.id);
