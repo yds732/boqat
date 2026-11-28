@@ -135,6 +135,8 @@ describe("writer", () => {
   it("builds a template that mentions the final idea", () => {
     const w = templateWriting(req());
     expect(w.summary).toContain("Laundry rave");
+    // Without the AI the spot is only an estimate, so the template doesn't rank the priorities.
+    expect(w.summary).not.toContain("scores best");
     expect(w.questions.length).toBeGreaterThanOrEqual(3);
     expect(w.tasks.length).toBeGreaterThanOrEqual(4);
   });

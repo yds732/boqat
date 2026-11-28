@@ -148,7 +148,8 @@ export function templateWriting(req: WriteRequest): WrapUpWriting {
   const chain = lineage(req.ideas, final.id);
   const people = new Set(req.ideas.map((i) => i.authorName)).size;
 
-  const ranked = final.position
+  // Estimated spots are only rough placeholders, so the template doesn't read anything into them.
+  const ranked = final.position && final.placement === "ai"
     ? req.axes.map((axis, i) => ({ axis, score: final.position![i] })).sort((a, b) => b.score - a.score)
     : [];
   const best = ranked[0];
@@ -157,7 +158,7 @@ export function templateWriting(req: WriteRequest): WrapUpWriting {
   const summaryParts = [
     `${people === 1 ? "One person" : `${people} people`} wrote ${req.ideas.length} ${req.ideas.length === 1 ? "idea" : "ideas"} for "${req.prompt}" and chose ${final.title} as the final idea.`,
   ];
-  if (best) summaryParts.push(`It is strongest on ${best.axis} (${fmt(best.score)})${worst ? ` and weakest on ${worst.axis} (${fmt(worst.score)})` : ""}.`);
+  if (best) summaryParts.push(`It scores best on ${best.axis} (${fmt(best.score)})${worst ? ` and lowest on ${worst.axis} (${fmt(worst.score)})` : ""}.`);
   if (chain.length) summaryParts.push(`It grew from ${chain.map((i) => i.title).join(", then ")}.`);
   const t = tally(req.votes, final.id);
   if (t.up + t.down > 0) summaryParts.push(`It got ${t.up} up ${t.up === 1 ? "vote" : "votes"} and ${t.down} down.`);
