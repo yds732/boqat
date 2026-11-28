@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
-import { drawBoxedLabel, drawRadius, labelAlpha, shortTitle, type TitleMode } from "./labels";
+import { drawBoxedLabel, labelAlpha, shortTitle, type TitleMode } from "./labels";
 
 export type ViewMode = "3d" | "2d";
 
@@ -313,8 +313,6 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
         for (const t of traySources) arrow(t.at!.pos, centre, COLORS.blend, t.w / total, true);
         ghost = project(centre);
       }
-
-      if (titles === "less" && v.mouse) drawRadius(ctx, v.mouse);
 
       // Points, far ones first so near ones sit on top.
       const drawn = placed

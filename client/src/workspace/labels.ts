@@ -59,17 +59,3 @@ export function drawBoxedLabel(
   ctx.fillText(text, x, y);
   ctx.restore();
 }
-
-/** The faint ring around the mouse that shows the See less radius. */
-export function drawRadius(ctx: CanvasRenderingContext2D, mouse: { x: number; y: number }) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(mouse.x, mouse.y, TITLE_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(122, 162, 255, 0.035)";
-  ctx.fill();
-  ctx.setLineDash([4, 6]);
-  ctx.strokeStyle = "rgba(122, 162, 255, 0.22)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.restore();
-}
