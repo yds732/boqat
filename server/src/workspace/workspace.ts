@@ -1,7 +1,8 @@
 // The idea workspace: a prompt, up to three priorities as axes, and ideas the
 // AI places in that space. The first round (at least 3 ideas) is scaled to fill
-// -10..10 on every axis, and that scale is then fixed, so later ideas and
-// iterations can land beyond the cube.
+// -10..10 on every axis, and that scale is then fixed. Positions never leave
+// -10..10: later ideas and iterations that score beyond it sit on the edge.
+// An idea's author can also set its position by hand.
 
 import { randomUUID } from "node:crypto";
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -40,6 +41,7 @@ interface Saved {
   raw: Array<[string, number[]]>;
   rawBy: Array<[string, "ai" | "estimate"]>;
   scales: Scale[] | null;
+  manual?: Array<[string, number[]]>;
 }
 
 const clean = (text: unknown, max: number): string =>
@@ -56,6 +58,7 @@ function hashUnit(text: string): number {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+const clampToRange = (n: number) => Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, n));
 
 export class Workspace {
   private prompt = "";
@@ -65,6 +68,8 @@ export class Workspace {
   /** The AI's own scores, before scaling. */
   private raw = new Map<string, number[]>();
   private rawBy = new Map<string, "ai" | "estimate">();
+  /** Positions set by hand, already clamped. Cleared when the priorities change. */
+  private manual = new Map<string, number[]>();
   /** Fixed per-axis scale, set by the first round. */
   private scales: Scale[] | null = null;
   /** Bumped by every change that makes scores stale. */
@@ -111,6 +116,7 @@ export class Workspace {
       // New priorities mean a new space: every idea is scored again and the scale is reset.
       this.raw.clear();
       this.rawBy.clear();
+      this.manual.clear();
       this.scales = null;
       this.generation++;
     }
@@ -148,12 +154,36 @@ export class Workspace {
     return { ok: true, id: idea.id };
   }
 
+  /**
+   * Only the author can move an idea, and only once it has been placed. Each value is
+   * clamped to -10..10. Null hands it back to the AI's spot.
+   */
+  move(userId: string, ideaId: unknown, rawPosition: unknown): WsAck {
+    const idea = this.ideas.find((i) => i.id === ideaId);
+    if (!idea) return { ok: false, error: "That idea no longer exists." };
+    if (idea.authorId !== userId) return { ok: false, error: "Only the person who wrote this idea can move it." };
+    if (!idea.position) return { ok: false, error: "Wait until the idea has been placed." };
+    if (rawPosition === null) {
+      this.manual.delete(idea.id);
+    } else {
+      const n = this.axes.length;
+      if (!Array.isArray(rawPosition) || rawPosition.length < n || !rawPosition.slice(0, n).every((v) => typeof v === "number" && Number.isFinite(v))) {
+        return { ok: false, error: `Give a number for each of the ${n} priorities.` };
+      }
+      this.manual.set(idea.id, (rawPosition as number[]).slice(0, n).map((v) => round(clampToRange(v))));
+    }
+    this.applyPositions();
+    this.changed();
+    return { ok: true, id: idea.id };
+  }
+
   reset(): void {
     this.prompt = "";
     this.axes = [];
     this.ideas = [];
     this.raw.clear();
     this.rawBy.clear();
+    this.manual.clear();
     this.scales = null;
     this.generation++;
     this.changed();
@@ -257,7 +287,7 @@ export class Workspace {
       if (pending.length === 0) return;
 
       const generation = this.generation;
-      for (const idea of pending) idea.placement = "placing";
+      for (const idea of pending) if (!this.manual.has(idea.id)) idea.placement = "placing";
       this.changed();
       const scores = await this.score(pending);
       if (generation !== this.generation) continue; // something changed meanwhile: score again
@@ -344,12 +374,20 @@ export class Workspace {
   private applyPositions(): void {
     if (!this.scales) return;
     for (const idea of this.ideas) {
+      const manual = this.manual.get(idea.id);
+      if (manual) {
+        const position: Vec3 = [0, 0, 0];
+        manual.forEach((v, axis) => (position[axis] = v));
+        idea.position = position;
+        idea.placement = "manual";
+        continue;
+      }
       const raw = this.raw.get(idea.id);
       if (!raw) continue;
       const position: Vec3 = [0, 0, 0];
       this.scales.forEach((scale, axis) => {
         const t = (raw[axis] - scale.min) / (scale.max - scale.min);
-        position[axis] = round(-AXIS_RANGE + 2 * AXIS_RANGE * t);
+        position[axis] = round(clampToRange(-AXIS_RANGE + 2 * AXIS_RANGE * t));
       });
       idea.position = position;
       idea.placement = this.rawBy.get(idea.id) ?? "estimate";
@@ -373,6 +411,7 @@ export class Workspace {
       raw: [...this.raw],
       rawBy: [...this.rawBy],
       scales: this.scales,
+      manual: [...this.manual],
     };
     try {
       mkdirSync(path.dirname(this.opts.file), { recursive: true });
@@ -395,6 +434,9 @@ export class Workspace {
       this.raw = new Map(saved.raw ?? []);
       this.rawBy = new Map(saved.rawBy ?? []);
       this.scales = saved.scales ?? null;
+      this.manual = new Map(saved.manual ?? []);
+      // Older saves could hold positions beyond the cube.
+      for (const idea of this.ideas) if (idea.position) idea.position = idea.position.map((v) => round(clampToRange(v))) as Vec3;
       for (const idea of this.ideas) if (idea.placement === "placing") idea.placement = "waiting";
       this.schedule();
     } catch {
