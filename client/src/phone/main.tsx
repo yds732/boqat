@@ -1,37 +1,43 @@
-// Phone page entry. Owner: Agent B. Skeleton only: connects to the socket and
-// shows whether it's connected.
+// Phone page entry. Owner: Agent B.
+// /phone.html is the game; /s/<sessionId> is the take-home page (the server
+// needs to serve phone.html at that path).
 
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { io, type Socket } from "socket.io-client";
-import type { ClientToServerEvents, ServerToClientEvents } from "@idea-collider/shared/protocol";
+import { io } from "socket.io-client";
+import { App } from "./App";
+import { PhoneClient, type PhoneSocket } from "./client";
+import { takeHomeSessionId } from "./logic";
+import { safeStorage } from "./storage";
+import { TakeHome } from "./TakeHome";
+import "./phone.css";
 
-const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io();
+const root = createRoot(document.getElementById("root")!);
+const storage = safeStorage();
+const takeHomeId = takeHomeSessionId(window.location.pathname);
 
-function App() {
-  const [connected, setConnected] = useState(socket.connected);
+if (takeHomeId) {
+  root.render(
+    <StrictMode>
+      <TakeHome sessionId={takeHomeId} storage={storage} />
+    </StrictMode>,
+  );
+} else {
+  const socket: PhoneSocket = io({ autoConnect: false, reconnectionDelayMax: 3000 });
+  const client = new PhoneClient(socket, storage);
+  socket.auth = (cb) => cb(client.handshakeAuth());
+  socket.connect();
 
-  useEffect(() => {
-    const onConnect = () => setConnected(true);
-    const onDisconnect = () => setConnected(false);
-    socket.on("connect", onConnect);
-    socket.on("disconnect", onDisconnect);
-    return () => {
-      socket.off("connect", onConnect);
-      socket.off("disconnect", onDisconnect);
-    };
-  }, []);
+  // Phones pause pages in the background; reconnect as soon as we're back.
+  const wake = () => {
+    if (document.visibilityState === "visible" && !socket.connected && !socket.active) socket.connect();
+  };
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("online", wake);
 
-  return (
-    <main>
-      <h1>Idea Collider</h1>
-      <p>Phone: {connected ? "connected" : "connecting…"}</p>
-    </main>
+  root.render(
+    <StrictMode>
+      <App client={client} />
+    </StrictMode>,
   );
 }
-
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);

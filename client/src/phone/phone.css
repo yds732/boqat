@@ -1,0 +1,664 @@
+/* Phone styles. Owner: Agent B.
+   Mobile-first and built for bright rooms: dark ink on white, thick borders,
+   big type, nothing under 16px (so iOS never zooms into a field). System
+   fonts only, so it works with no internet. */
+
+:root {
+  --bg: #ffffff;
+  --ink: #0d0d0d;
+  --muted: #474747;
+  --line: #0d0d0d;
+  --soft: #f2f0ea;
+  --accent: #3b1fd1;
+  --accent-ink: #ffffff;
+  --keep: #0a6b2e;
+  --bin: #b3122a;
+  --warn-bg: #ffe14d;
+  --radius: 14px;
+  --gutter: 18px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+textarea,
+a {
+  font: inherit;
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h2 {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* ---------- Frame ---------- */
+
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  max-width: 520px;
+  margin: 0 auto;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top)) var(--gutter) 12px;
+  background: var(--bg);
+  border-bottom: 3px solid var(--line);
+}
+
+.brand {
+  font-weight: 900;
+  font-size: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.me {
+  font-weight: 700;
+  font-size: 16px;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clock {
+  font-weight: 900;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.clock-low {
+  color: var(--bin);
+}
+
+.screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 22px var(--gutter) calc(28px + env(safe-area-inset-bottom));
+}
+
+/* Fills the screen so a .dock child can sit at the bottom, in thumb reach. */
+.fill {
+  flex: 1;
+}
+
+/* Always on screen: if the content is taller than the phone, the dock stays
+   pinned to the bottom edge and the content scrolls behind it. */
+.dock {
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  margin-bottom: calc(-28px - env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: calc(10px + env(safe-area-inset-top)) var(--gutter) 10px;
+  background: var(--warn-bg);
+  color: var(--ink);
+  font-weight: 800;
+  text-align: center;
+  border-bottom: 3px solid var(--line);
+}
+
+.banner + .topbar {
+  top: auto;
+  position: static;
+}
+
+/* ---------- Layout helpers ---------- */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 16px;
+  min-height: 60vh;
+}
+
+.center .challenge {
+  align-self: stretch;
+  text-align: left;
+}
+
+.row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 16px;
+}
+
+.label {
+  font-weight: 800;
+  font-size: 18px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.hint.warn {
+  color: var(--ink);
+  background: var(--warn-bg);
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-weight: 700;
+}
+
+.error {
+  color: var(--bin);
+  font-weight: 800;
+  font-size: 16px;
+}
+
+/* ---------- Join ---------- */
+
+.join {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  justify-content: center;
+}
+
+.title {
+  font-size: 56px;
+  line-height: 0.95;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+
+.lede {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.page-title {
+  font-size: 36px;
+  font-weight: 900;
+  line-height: 1.05;
+}
+
+/* ---------- Fields and buttons ---------- */
+
+.field {
+  width: 100%;
+  font-size: 20px;
+  padding: 14px 16px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  outline: none;
+}
+
+.field:focus {
+  box-shadow: 0 0 0 4px rgba(59, 31, 209, 0.35);
+}
+
+.field:disabled {
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.idea-box {
+  resize: none;
+  min-height: 112px;
+}
+
+.counter {
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.counter-near {
+  color: var(--bin);
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 20px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 22px;
+  font-weight: 900;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn:disabled {
+  background: var(--soft);
+  color: var(--muted);
+  cursor: default;
+}
+
+.btn:not(:disabled):active {
+  transform: translateY(2px);
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  color: var(--ink);
+  text-decoration: underline;
+  font-size: 16px;
+  padding: 12px;
+  cursor: pointer;
+}
+
+/* ---------- Challenge and ideas ---------- */
+
+.challenge {
+  background: var(--soft);
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.challenge p {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin-top: 4px;
+}
+
+.eyebrow {
+  font-size: 16px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.my-ideas {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.my-ideas li {
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Collisions ---------- */
+
+.collision {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.ingredient {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.times {
+  font-size: 30px;
+  font-weight: 900;
+  color: var(--accent);
+  line-height: 1;
+  text-align: center;
+}
+
+.ai-line {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 2px dashed var(--line);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.tag {
+  align-self: flex-start;
+  font-size: 16px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--soft);
+}
+
+.tag-mine {
+  background: var(--warn-bg);
+}
+
+.status {
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.keep-text {
+  color: var(--keep);
+}
+
+.bin-text {
+  color: var(--bin);
+}
+
+/* ---------- Voting ---------- */
+
+.vote-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.btn-vote {
+  min-height: 150px;
+  border: 4px solid var(--line);
+  border-radius: 20px;
+  font-size: 34px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.btn-keep {
+  background: var(--keep);
+}
+
+.btn-bin {
+  background: var(--bin);
+}
+
+.btn-vote:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.btn-vote:disabled {
+  cursor: default;
+}
+
+.btn-vote:disabled:not(.chosen) {
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.btn-vote.chosen {
+  outline: 5px solid var(--warn-bg);
+  outline-offset: -12px;
+}
+
+/* ---------- Final ---------- */
+
+.final-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.final-option {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 3px solid transparent;
+  border-radius: 18px;
+  background: var(--soft);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.final-option.chosen {
+  border-color: var(--line);
+  background: var(--warn-bg);
+}
+
+.final-option.faded {
+  opacity: 0.45;
+}
+
+.final-option:disabled {
+  cursor: default;
+}
+
+/* Three options have to fit a 15 s vote, so keep them compact. */
+.final-option .collision {
+  padding: 12px 14px;
+  gap: 4px;
+}
+
+.final-option .ingredient {
+  font-size: 19px;
+}
+
+.final-option .times {
+  font-size: 22px;
+}
+
+.final-option .ai-line {
+  font-size: 16px;
+  padding-top: 8px;
+}
+
+.final-rank {
+  font-size: 16px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0 6px;
+}
+
+/* ---------- Reveal and take-home ---------- */
+
+.hero {
+  text-align: center;
+}
+
+.hero-mine {
+  background: var(--warn-bg);
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px 16px;
+}
+
+.hero-mine h2 {
+  font-size: 34px;
+}
+
+.hero-mine p {
+  margin-top: 8px;
+  font-weight: 700;
+}
+
+.authors {
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.kept-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.collision.winner {
+  border-width: 5px;
+}
+
+/* ---------- Waiting pulse ---------- */
+
+.pulse {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+}
+
+/* Short phones (iPhone SE and smaller): tighten up so voting fits without scrolling. */
+@media (max-height: 640px) {
+  .screen {
+    padding-top: 14px;
+  }
+
+  .stack-lg {
+    gap: 14px;
+  }
+
+  .collision {
+    padding: 12px 14px;
+    gap: 4px;
+  }
+
+  .ingredient {
+    font-size: 20px;
+  }
+
+  .times {
+    font-size: 22px;
+  }
+
+  .ai-line {
+    font-size: 16px;
+    padding-top: 8px;
+  }
+
+  .btn-vote {
+    min-height: 104px;
+    font-size: 28px;
+  }
+
+  .title {
+    font-size: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+}
