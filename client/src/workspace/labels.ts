@@ -40,6 +40,7 @@ export function drawBoxedLabel(
   y: number,
   textRgb: string,
   alpha: number,
+  theme: "light" | "dark" = "dark",
 ) {
   const padX = 5;
   const width = ctx.measureText(text).width + padX * 2;
@@ -49,9 +50,9 @@ export function drawBoxedLabel(
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(left, top, width, height, 5);
-  ctx.fillStyle = `rgba(14, 17, 22, ${0.72 * alpha})`;
+  ctx.fillStyle = theme === "light" ? `rgba(255, 255, 255, ${0.82 * alpha})` : `rgba(14, 17, 22, ${0.72 * alpha})`;
   ctx.fill();
-  ctx.strokeStyle = `rgba(148, 160, 178, ${0.22 * alpha})`;
+  ctx.strokeStyle = theme === "light" ? `rgba(96, 106, 122, ${0.28 * alpha})` : `rgba(148, 160, 178, ${0.22 * alpha})`;
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.textAlign = "left";

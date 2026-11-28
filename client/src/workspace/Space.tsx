@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
 import { drawBoxedLabel, labelAlpha, shortTitle, type TitleMode } from "./labels";
+import type { Theme } from "./settings";
 
 export type ViewMode = "3d" | "2d";
 
@@ -16,6 +17,8 @@ interface Props {
   mode: ViewMode;
   /** "less" shows only the titles near the mouse; "all" shows every title. */
   titles: TitleMode;
+  /** The page theme, so the canvas draws in matching colours. */
+  theme: Theme;
   selectedIds: string[];
   /** When set, everything outside it is greyed out (an idea and what inspired it). */
   focus: Set<string> | null;
@@ -65,7 +68,8 @@ const DEFAULT_YAW = -0.62;
 const DEFAULT_PITCH = 0.38;
 const CAMERA = 3.4;
 
-const COLORS = {
+const PALETTES = {
+  dark: {
   grid: "148, 160, 178",
   axis: "196, 205, 218",
   text: "222, 228, 236",
@@ -75,15 +79,27 @@ const COLORS = {
   edge: "122, 162, 255",
   blend: "255, 177, 79",
   final: "255, 214, 102",
+  },
+  light: {
+    grid: "96, 106, 122",
+    axis: "70, 80, 96",
+    text: "28, 34, 44",
+    muted: "104, 112, 126",
+    original: "44, 50, 62",
+    iteration: "46, 98, 230",
+    edge: "46, 98, 230",
+    blend: "214, 122, 10",
+    final: "196, 146, 0",
+  },
 };
 
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
-export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover, onPlace }: Props) {
+export function Space({ axes, ideas, mode, titles, theme, selectedIds, focus, tray, onSelect, onHover, onPlace }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover, onPlace });
-  props.current = { axes, ideas, mode, titles, selectedIds, focus, tray, onSelect, onHover, onPlace };
+  const props = useRef({ axes, ideas, mode, titles, theme, selectedIds, focus, tray, onSelect, onHover, onPlace });
+  props.current = { axes, ideas, mode, titles, theme, selectedIds, focus, tray, onSelect, onHover, onPlace };
   /** The title of the point being dragged, for the hint under the canvas. */
   const [grabbing, setGrabbing] = useState<string | null>(null);
 
@@ -128,7 +144,8 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
 
     const draw = (now: number) => {
       const v = view.current;
-      const { axes, ideas, mode, titles, selectedIds, focus, tray } = props.current;
+      const { axes, ideas, mode, titles, theme, selectedIds, focus, tray } = props.current;
+      const COLORS = PALETTES[theme];
       // With two or more ideas selected, the rest grey out until you hover over one.
       const picking = focus === null && selectedIds.length >= 2;
       const lit = (id: string) => {
@@ -480,7 +497,7 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
         const free = spots.find((b) => b.x >= 0 && b.x + b.w <= width && !taken.some((t) => overlaps(t, b)));
         const at = free ?? spots[0];
         if (free) taken.push(free);
-        drawBoxedLabel(ctx, l.text, at.x + PAD, at.y + 13, free ? COLORS.text : COLORS.muted, free ? l.alpha : 0.22 * l.alpha);
+        drawBoxedLabel(ctx, l.text, at.x + PAD, at.y + 13, free ? COLORS.text : COLORS.muted, free ? l.alpha : 0.22 * l.alpha, theme);
       }
 
       if (ghost) {
