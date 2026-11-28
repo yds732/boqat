@@ -1,1 +1,82 @@
-[]
+[
+  {
+    "nickname": "Pip",
+    "ideas": [
+      "silent disco",
+      "a nap pod in every library",
+      "free hot chocolate on Wednesdays",
+      "a puppy room before supervisions",
+      "a deadline-free week in Week 5"
+    ]
+  },
+  {
+    "nickname": "NightOwl",
+    "ideas": [
+      "midnight pancake club",
+      "a library playlist everyone can add to",
+      "glow-in-the-dark frisbee on the lawn",
+      "stargazing from the roof",
+      "a 2am poetry slam"
+    ]
+  },
+  {
+    "nickname": "Biscuit",
+    "ideas": [
+      "a biscuit tasting league",
+      "a bake-off between staircases",
+      "a soup night run by the JCR",
+      "a cheese board every Friday",
+      "a toast bar in the buttery"
+    ]
+  },
+  {
+    "nickname": "Captain Kip",
+    "ideas": [
+      "a nap leaderboard",
+      "blanket forts in the common room",
+      "a lie-in Tuesday with no 9ams",
+      "pyjama day for the whole college",
+      "a compulsory 20-minute siesta"
+    ]
+  },
+  {
+    "nickname": "Juniper",
+    "ideas": [
+      "plant swap shop",
+      "a sunrise walk to Grantchester",
+      "outdoor yoga on the Backs",
+      "adopt a duck",
+      "a wildflower patch you can pick from"
+    ]
+  },
+  {
+    "nickname": "DJ Toastie",
+    "ideas": [
+      "karaoke in the laundry room",
+      "a playlist that gets louder as Friday nears",
+      "a lunchtime dance break",
+      "a battle of the college bands",
+      "a busker in every corridor"
+    ]
+  },
+  {
+    "nickname": "Marmalade",
+    "ideas": [
+      "anonymous compliment wall",
+      "a pen pal from another college",
+      "a group chat for lost bike owners",
+      "a pub quiz where the answers are memes",
+      "a secret Santa in November"
+    ]
+  },
+  {
+    "nickname": "Wobbles",
+    "ideas": [
+      "a bouncy castle in the court",
+      "a ball pit for stressed finalists",
+      "a pillow fight tournament",
+      "a three-legged race to lectures",
+      "an indoor snowball fight with paper"
+    ]
+  }
+]
