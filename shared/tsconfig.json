@@ -1,4 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["protocol.ts", "workspace.ts"]
+  "include": ["protocol.ts", "workspace.ts", "mindmap.ts"]
 }

@@ -6,6 +6,7 @@
   "exports": {
     "./protocol": "./protocol.ts",
     "./workspace": "./workspace.ts",
-    "./summary": "./summary.ts"
+    "./summary": "./summary.ts",
+    "./mindmap": "./mindmap.ts"
   }
 }
