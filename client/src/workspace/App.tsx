@@ -1,10 +1,12 @@
 // The idea workspace page: set a prompt and up to three priorities, add ideas,
-// and see the AI place them in a 3D space. Only an idea's author can edit it;
-// anyone can build a new iteration on any idea.
+// and see the AI place them in a 3D space. Anyone can edit, move or link any idea,
+// and build a new iteration on one or several ideas at once. Links are arrows from
+// an idea to the one it inspired.
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
+  AXIS_RANGE,
   LIMITS,
   MAX_AXES,
   MIN_IDEAS_TO_PLOT,
@@ -15,8 +17,11 @@ import {
   type WsServerEvents,
 } from "@idea-collider/shared/workspace";
 import { Space, type ViewMode } from "./Space";
+import { SampleSection } from "./Samples";
 
-const socket: Socket<WsServerEvents, WsClientEvents> = io("/workspace");
+// Connects only once the page is listening (see App), so the state the server
+// sends straight after connecting can't arrive before anyone hears it.
+const socket: Socket<WsServerEvents, WsClientEvents> = io("/workspace", { autoConnect: false });
 
 const STORAGE_KEY = "idea-space-user";
 
@@ -44,7 +49,9 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [user, setUser] = useState<{ userId: string; name: string } | null>(null);
   const [mode, setMode] = useState<ViewMode>("3d");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** The idea whose inspirations are shown, with everything else greyed out. */
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -63,6 +70,7 @@ export function App() {
     socket.on("disconnect", onDisconnect);
     socket.on("ws:state", setState);
     if (socket.connected) onConnect();
+    else socket.connect();
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
@@ -77,8 +85,23 @@ export function App() {
     });
 
   const ideas = state?.ideas ?? [];
-  const selected = ideas.find((i) => i.id === selectedId) ?? null;
+  // Ideas can't be deleted, but a new project clears them all.
+  const liveSelection = selectedIds.filter((id) => ideas.some((i) => i.id === id));
+  const selected = liveSelection.length === 1 ? ideas.find((i) => i.id === liveSelection[0])! : null;
+  const selectedMany = liveSelection.length > 1 ? liveSelection.map((id) => ideas.find((i) => i.id === id)!) : [];
   const hovered = hover ? ideas.find((i) => i.id === hover.id) ?? null : null;
+  const focusIdea = focusId ? ideas.find((i) => i.id === focusId) ?? null : null;
+  const focus = useMemo(() => (focusIdea ? inspirationsOf(focusIdea.id, ideas) : null), [focusIdea, ideas]);
+
+  /** A plain click selects just that idea; with `add`, it toggles it in the selection. */
+  const select = (id: string | null, add = false) => {
+    if (id === null) {
+      if (!add) setSelectedIds([]);
+      return;
+    }
+    if (add) setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    else setSelectedIds([id]);
+  };
 
   if (!user) return <JoinScreen connected={connected} onJoin={join} />;
   if (!state) return <div className="loading">Connecting…</div>;
@@ -102,7 +125,10 @@ export function App() {
           </span>
         </header>
 
-        <ProjectSection state={state} />
+        {/* Remount when the prompt is set or cleared elsewhere (another person, or a sample load), so the form follows it. */}
+        <ProjectSection key={state.prompt === "" ? "empty" : "set"} state={state} />
+
+        <SampleSection state={state} onSelect={(id) => select(id)} />
 
         {ready && selected && (
           <SelectedSection
@@ -111,15 +137,21 @@ export function App() {
             axes={state.axes}
             ideas={ideas}
             mine={selected.authorId === user.userId}
-            onClose={() => setSelectedId(null)}
-            onSelect={setSelectedId}
+            focused={focusId === selected.id}
+            onFocus={(on) => setFocusId(on ? selected.id : null)}
+            onClose={() => select(null)}
+            onSelect={(id) => select(id)}
           />
+        )}
+
+        {ready && selectedMany.length > 0 && (
+          <ManySection key={liveSelection.join(",")} selected={selectedMany} onRemove={(id) => select(id, true)} onClose={() => select(null)} onSelect={(id) => select(id)} />
         )}
 
         {ready && <AddSection />}
 
         {ready && (
-          <IdeaList ideas={ideas} axes={state.axes} userId={user.userId} selectedId={selectedId} onSelect={setSelectedId} />
+          <IdeaList ideas={ideas} axes={state.axes} userId={user.userId} selectedIds={liveSelection} onSelect={select} />
         )}
 
         <footer className="panel-foot">
@@ -154,7 +186,18 @@ export function App() {
           </div>
         </div>
 
-        <Space axes={state.axes} ideas={ideas} mode={mode} selectedId={selectedId} onSelect={setSelectedId} onHover={setHover} />
+        <Space axes={state.axes} ideas={ideas} mode={mode} selectedIds={liveSelection} focus={focus} onSelect={select} onHover={setHover} />
+
+        {focusIdea && (
+          <div className="focus-banner">
+            <span>
+              Showing what inspired <strong>{focusIdea.title}</strong>
+            </span>
+            <button className="link" onClick={() => setFocusId(null)}>
+              Show everything
+            </button>
+          </div>
+        )}
 
         {ready && !state.calibrated && (
           <div className="stage-note">
@@ -175,12 +218,16 @@ export function App() {
           <span>
             <i className="dot dot-estimate" /> Estimated spot
           </span>
-          <span className="legend-hint">{mode === "3d"
-              ? "Drag to rotate · scroll to zoom"
-              : `Fainter = further back${state.axes[2] ? ` on ${state.axes[2]}` : ""}`}</span>
+          <span>
+            <i className="arrow-key" /> Inspired
+          </span>
+          <span className="legend-hint">
+            Shift-click to select several ·{" "}
+            {mode === "3d" ? "Drag to rotate · scroll to zoom" : `Fainter = further back${state.axes[2] ? ` on ${state.axes[2]}` : ""}`}
+          </span>
         </div>
 
-        {hovered && hover && hovered.id !== selectedId && (
+        {hovered && hover && !liveSelection.includes(hovered.id) && (
           <div className="hovercard" style={{ left: hover.x + 16, top: hover.y + 12 }}>
             <div className="hovercard-title">{hovered.title}</div>
             {hovered.details && <div className="hovercard-body">{hovered.details}</div>}
@@ -397,6 +444,8 @@ function SelectedSection({
   axes,
   ideas,
   mine,
+  focused,
+  onFocus,
   onClose,
   onSelect,
 }: {
@@ -404,12 +453,14 @@ function SelectedSection({
   axes: string[];
   ideas: WsIdea[];
   mine: boolean;
+  focused: boolean;
+  onFocus: (on: boolean) => void;
   onClose: () => void;
   onSelect: (id: string) => void;
 }) {
-  const [action, setAction] = useState<"none" | "edit" | "iterate">("none");
-  const parent = idea.parentId ? ideas.find((i) => i.id === idea.parentId) : undefined;
-  const children = ideas.filter((i) => i.parentId === idea.id);
+  const [action, setAction] = useState<"none" | "edit" | "iterate" | "move" | "links">("none");
+  const inspiredBy = idea.parentIds.map((id) => ideas.find((i) => i.id === id)).filter((i): i is WsIdea => i !== undefined);
+  const inspires = ideas.filter((i) => i.parentIds.includes(idea.id));
 
   return (
     <section className="section selected">
@@ -426,36 +477,37 @@ function SelectedSection({
       </div>
       {idea.details && <p className="selected-body">{idea.details}</p>}
       <Coordinates idea={idea} axes={axes} />
-      {parent && (
-        <p className="relation">
-          Builds on{" "}
-          <button className="link" onClick={() => onSelect(parent.id)}>
-            {parent.title}
-          </button>
-        </p>
-      )}
-      {children.length > 0 && (
-        <p className="relation">
-          {children.length} {children.length === 1 ? "iteration" : "iterations"} built on this
-        </p>
-      )}
+      <Relation label="Inspired by" ideas={inspiredBy} onSelect={onSelect} />
+      <Relation label="Inspired" ideas={inspires} onSelect={onSelect} />
+
+      <button className={`ghost wide ${focused ? "on" : ""}`} onClick={() => onFocus(!focused)}>
+        {focused ? "Show everything" : "Show only its inspirations"}
+      </button>
 
       {action === "none" && (
         <div className="row">
           <button className="primary" onClick={() => setAction("iterate")}>
             Iterate on this
           </button>
-          {mine ? (
-            <button className="ghost" onClick={() => setAction("edit")}>
-              Edit
+          <button className="ghost" onClick={() => setAction("edit")}>
+            Edit
+          </button>
+          {idea.position && (
+            <button className="ghost" onClick={() => setAction("move")}>
+              Move
             </button>
-          ) : (
-            <span className="hint">Only {idea.authorName} can edit this</span>
           )}
+          <button className="ghost" onClick={() => setAction("links")}>
+            Links
+          </button>
         </div>
       )}
 
-      {action === "edit" && mine && (
+      {action === "move" && idea.position && <PositionForm idea={idea} axes={axes} onDone={() => setAction("none")} />}
+
+      {action === "links" && <LinksForm idea={idea} ideas={ideas} onDone={() => setAction("none")} />}
+
+      {action === "edit" && (
         <IdeaForm
           submitLabel="Save"
           initial={{ title: idea.title, details: idea.details }}
@@ -476,7 +528,7 @@ function SelectedSection({
           detailsLabel="What it adds or changes"
           onCancel={() => setAction("none")}
           onSubmit={(title, details, done) =>
-            socket.emit("ws:iterate", { parentId: idea.id, title, details }, (res) => {
+            socket.emit("ws:iterate", { parentIds: [idea.id], title, details }, (res) => {
               done(res);
               if (res.ok) {
                 setAction("none");
@@ -490,20 +542,229 @@ function SelectedSection({
   );
 }
 
+function Relation({ label, ideas, onSelect }: { label: string; ideas: WsIdea[]; onSelect: (id: string) => void }) {
+  if (ideas.length === 0) return null;
+  return (
+    <p className="relation">
+      {label}{" "}
+      {ideas.map((i, n) => (
+        <span key={i.id}>
+          {n > 0 && ", "}
+          <button className="link" onClick={() => onSelect(i.id)}>
+            {i.title}
+          </button>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** Several ideas selected: build one new idea on all of them. */
+function ManySection({
+  selected,
+  onRemove,
+  onClose,
+  onSelect,
+}: {
+  selected: WsIdea[];
+  onRemove: (id: string) => void;
+  onClose: () => void;
+  onSelect: (id: string) => void;
+}) {
+  const [iterating, setIterating] = useState(false);
+  return (
+    <section className="section selected">
+      <div className="section-head">
+        <h2>{selected.length} ideas selected</h2>
+        <button className="link" onClick={onClose}>
+          Clear
+        </button>
+      </div>
+      <ul className="chips">
+        {selected.map((i) => (
+          <li key={i.id}>
+            <span>{i.title}</span>
+            <button className="chip-x" aria-label={`Remove ${i.title} from the selection`} onClick={() => onRemove(i.id)}>
+              ×
+            </button>
+          </li>
+        ))}
+      </ul>
+      {iterating ? (
+        <IdeaForm
+          submitLabel="Add iteration"
+          detailsLabel="What it takes from each, or adds"
+          onCancel={() => setIterating(false)}
+          onSubmit={(title, details, done) =>
+            socket.emit("ws:iterate", { parentIds: selected.map((i) => i.id), title, details }, (res) => {
+              done(res);
+              if (res.ok && res.id) onSelect(res.id);
+            })
+          }
+        />
+      ) : (
+        <button className="primary" onClick={() => setIterating(true)}>
+          Iterate on these {selected.length}
+        </button>
+      )}
+      <p className="hint">The new idea gets an arrow from each of these.</p>
+    </section>
+  );
+}
+
+type LinkChoice = "in" | "none" | "out";
+
+/** Every link of one idea, both ways: which ideas inspired it, and which it inspired. */
+function LinksForm({ idea, ideas, onDone }: { idea: WsIdea; ideas: WsIdea[]; onDone: () => void }) {
+  const others = useMemo(() => ideas.filter((i) => i.id !== idea.id).sort((a, b) => a.title.localeCompare(b.title)), [ideas, idea.id]);
+  const [choice, setChoice] = useState<Record<string, LinkChoice>>(() =>
+    Object.fromEntries(
+      others.map((o) => [o.id, idea.parentIds.includes(o.id) ? "in" : o.parentIds.includes(idea.id) ? "out" : "none"]),
+    ),
+  );
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const save = () => {
+    const pick = (c: LinkChoice) => others.filter((o) => (choice[o.id] ?? "none") === c).map((o) => o.id);
+    setBusy(true);
+    socket.emit("ws:connect", { ideaId: idea.id, inspiredBy: pick("in"), inspires: pick("out") }, (res: WsAck) => {
+      setBusy(false);
+      if (res.ok) onDone();
+      else setError(res.error);
+    });
+  };
+
+  if (others.length === 0) return <p className="hint">There are no other ideas to link to yet.</p>;
+
+  return (
+    <div className="idea-form">
+      <p className="hint">For each idea, choose which way the arrow points, or no link.</p>
+      <ul className="links">
+        {others.map((o) => (
+          <li key={o.id}>
+            <span className="links-title">{o.title}</span>
+            <div className="segmented small-seg" role="group" aria-label={`Link with ${o.title}`}>
+              {(
+                [
+                  ["in", "→ this", `${o.title} inspired this idea`],
+                  ["none", "None", "No link"],
+                  ["out", "this →", `This idea inspired ${o.title}`],
+                ] as const
+              ).map(([value, label, title]) => (
+                <button
+                  key={value}
+                  type="button"
+                  title={title}
+                  className={(choice[o.id] ?? "none") === value ? "on" : ""}
+                  onClick={() => setChoice({ ...choice, [o.id]: value })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error">{error}</p>}
+      <div className="row">
+        <button className="primary" disabled={busy} onClick={save}>
+          Save links
+        </button>
+        <button type="button" className="ghost" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Sets an idea's value on each priority by hand, from -10 to 10. */
+function PositionForm({ idea, axes, onDone }: { idea: WsIdea; axes: string[]; onDone: () => void }) {
+  const [values, setValues] = useState<string[]>(() => axes.map((_, i) => String(idea.position?.[i] ?? 0)));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const parsed = values.map((v) => Number(v));
+  const valid = values.every((v) => v.trim() !== "") && parsed.every(Number.isFinite);
+  const clamp = (n: number) => Math.max(-AXIS_RANGE, Math.min(AXIS_RANGE, n));
+
+  const send = (position: number[] | null) => {
+    setBusy(true);
+    socket.emit("ws:move", { ideaId: idea.id, position }, (res: WsAck) => {
+      setBusy(false);
+      if (res.ok) {
+        setError("");
+        onDone();
+      } else setError(res.error);
+    });
+  };
+
+  return (
+    <form
+      className="idea-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) send(parsed.map(clamp));
+      }}
+    >
+      {axes.map((axis, i) => (
+        <label className="field" key={axis}>
+          <span>{axis}</span>
+          <div className="position-input">
+            <input
+              type="range"
+              min={-AXIS_RANGE}
+              max={AXIS_RANGE}
+              step={0.5}
+              value={Number.isFinite(parsed[i]) ? clamp(parsed[i]) : 0}
+              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
+            />
+            <input
+              type="number"
+              min={-AXIS_RANGE}
+              max={AXIS_RANGE}
+              step={0.1}
+              value={values[i]}
+              onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))}
+              onBlur={() => Number.isFinite(parsed[i]) && setValues(values.map((v, j) => (j === i ? String(clamp(parsed[i])) : v)))}
+            />
+          </div>
+        </label>
+      ))}
+      <p className="hint">Each value is from −{AXIS_RANGE} to {AXIS_RANGE}.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="row">
+        <button className="primary" disabled={busy || !valid}>
+          Save position
+        </button>
+        {idea.placement === "manual" && (
+          <button type="button" className="ghost" disabled={busy} onClick={() => send(null)}>
+            Back to auto spot
+          </button>
+        )}
+        <button type="button" className="ghost" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 // ---------- List and shared bits ----------
 
 function IdeaList({
   ideas,
   axes,
   userId,
-  selectedId,
+  selectedIds,
   onSelect,
 }: {
   ideas: WsIdea[];
   axes: string[];
   userId: string;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+  selectedIds: string[];
+  onSelect: (id: string, add: boolean) => void;
 }) {
   const sorted = useMemo(() => [...ideas].sort((a, b) => b.createdAt - a.createdAt), [ideas]);
   if (ideas.length === 0) return null;
@@ -511,13 +772,19 @@ function IdeaList({
     <section className="section">
       <div className="section-head">
         <h2>All ideas</h2>
-        <span className="muted small">{ideas.length}</span>
+        <span className="muted small">Shift-click to select several</span>
       </div>
       <ul className="idea-list">
         {sorted.map((idea) => (
           <li key={idea.id}>
-            <button className={`idea-row ${idea.id === selectedId ? "on" : ""}`} onClick={() => onSelect(idea.id)}>
-              <i className={`dot ${idea.parentId ? "dot-iteration" : "dot-original"} ${idea.placement === "estimate" ? "dot-hollow" : ""}`} />
+            <button
+              className={`idea-row ${selectedIds.includes(idea.id) ? "on" : ""}`}
+              aria-pressed={selectedIds.includes(idea.id)}
+              // Shift-click would otherwise also select text across the page.
+              onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+              onClick={(e) => onSelect(idea.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+            >
+              <i className={`dot ${idea.parentIds.length > 0 ? "dot-iteration" : "dot-original"} ${idea.placement === "estimate" ? "dot-hollow" : ""}`} />
               <span className="idea-row-title">{idea.title}</span>
               <span className="idea-row-meta">
                 {idea.position ? idea.position.slice(0, axes.length).map(fmt).join(" · ") : placementLabel(idea)}
@@ -529,6 +796,22 @@ function IdeaList({
       </ul>
     </section>
   );
+}
+
+/** An idea plus every idea that led to it, following the arrows back as far as they go. */
+function inspirationsOf(id: string, ideas: WsIdea[]): Set<string> {
+  const byId = new Map(ideas.map((i) => [i.id, i]));
+  const seen = new Set<string>([id]);
+  const queue = [id];
+  while (queue.length > 0) {
+    for (const parent of byId.get(queue.shift()!)?.parentIds ?? []) {
+      if (!seen.has(parent)) {
+        seen.add(parent);
+        queue.push(parent);
+      }
+    }
+  }
+  return seen;
 }
 
 function Coordinates({ idea, axes }: { idea: WsIdea; axes: string[] }) {
@@ -555,5 +838,7 @@ function placementLabel(idea: WsIdea): string {
       return "Estimated spot";
     case "ai":
       return "Placed by AI";
+    case "manual":
+      return "Placed by hand";
   }
 }

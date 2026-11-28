@@ -11,10 +11,16 @@ interface Props {
   axes: string[];
   ideas: WsIdea[];
   mode: ViewMode;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  selectedIds: string[];
+  /** When set, everything outside it is greyed out (an idea and what inspired it). */
+  focus: Set<string> | null;
+  /** `add` is true for shift-, cmd- or ctrl-click, which adds to or removes from the selection. */
+  onSelect: (id: string | null, add: boolean) => void;
   onHover: (hover: { id: string; x: number; y: number } | null) => void;
 }
+
+/** Opacity for anything greyed out by the focus view. */
+const DIMMED = 0.1;
 
 interface Projected {
   x: number;
@@ -40,10 +46,10 @@ const COLORS = {
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
-export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Props) {
+export function Space({ axes, ideas, mode, selectedIds, focus, onSelect, onHover }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const props = useRef({ axes, ideas, mode, selectedId, onSelect, onHover });
-  props.current = { axes, ideas, mode, selectedId, onSelect, onHover };
+  const props = useRef({ axes, ideas, mode, selectedIds, focus, onSelect, onHover });
+  props.current = { axes, ideas, mode, selectedIds, focus, onSelect, onHover };
 
   const view = useRef({
     yaw: DEFAULT_YAW,
@@ -78,7 +84,8 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
 
     const draw = (now: number) => {
       const v = view.current;
-      const { axes, ideas, mode, selectedId } = props.current;
+      const { axes, ideas, mode, selectedIds, focus } = props.current;
+      const lit = (id: string) => (focus === null || focus.has(id) ? 1 : DIMMED);
 
       // Ease the camera into place for the 2D view.
       const targetYaw = mode === "2d" ? 0 : v.yaw;
@@ -101,10 +108,9 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
       }
       for (const id of [...v.shown.keys()]) if (!placed.some((i) => i.id === id)) v.shown.delete(id);
 
-      // The cube is -10..10; it grows to fit ideas that land beyond it.
-      let extent = AXIS_RANGE;
-      for (const { pos } of v.shown.values()) for (const c of pos) extent = Math.max(extent, Math.abs(c));
-      extent *= 1.08;
+      // Positions never leave the -10..10 cube, so the view frames the cube itself:
+      // the scale, and with it how far you can zoom, doesn't depend on the ideas.
+      const extent = AXIS_RANGE * 1.08;
 
       const scale = (Math.min(width, height) / 2) * 0.5 * v.zoom;
       const cx = width / 2;
@@ -194,22 +200,43 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
         }
       }
 
-      // Links between an idea and the iteration built on it. The more an idea is
+      // Links, as arrows from an idea to the one it inspired. The more an idea is
       // connected, the more solid its lines.
-      const degree = new Map<string, number>();
+      const links: Array<{ from: string; to: string }> = [];
       for (const idea of placed) {
-        if (idea.parentId && v.shown.has(idea.parentId)) {
-          degree.set(idea.id, (degree.get(idea.id) ?? 0) + 1);
-          degree.set(idea.parentId, (degree.get(idea.parentId) ?? 0) + 1);
-        }
+        for (const parentId of idea.parentIds) if (v.shown.has(parentId)) links.push({ from: parentId, to: idea.id });
       }
-      for (const idea of placed) {
-        const parent = idea.parentId ? v.shown.get(idea.parentId) : undefined;
-        const child = v.shown.get(idea.id);
-        if (!parent || !child) continue;
-        const links = (degree.get(idea.id) ?? 0) + (degree.get(idea.parentId!) ?? 0);
-        const strength = Math.min(1, 0.4 + 0.12 * (links - 2));
-        line(parent.pos, child.pos, COLORS.edge, strength, 10);
+      const degree = new Map<string, number>();
+      for (const { from, to } of links) {
+        degree.set(from, (degree.get(from) ?? 0) + 1);
+        degree.set(to, (degree.get(to) ?? 0) + 1);
+      }
+      for (const { from, to } of links) {
+        const a = v.shown.get(from)!.pos;
+        const b = v.shown.get(to)!.pos;
+        const count = (degree.get(from) ?? 0) + (degree.get(to) ?? 0);
+        const strength = Math.min(1, 0.4 + 0.12 * (count - 2)) * Math.min(lit(from), lit(to));
+        line(a, b, COLORS.edge, strength, 10);
+
+        // The arrowhead sits just outside the point it points at.
+        const pa = project(a);
+        const pb = project(b);
+        const dx = pb.x - pa.x;
+        const dy = pb.y - pa.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 20) continue;
+        const ux = dx / len;
+        const uy = dy / len;
+        const tipX = pb.x - ux * 8;
+        const tipY = pb.y - uy * 8;
+        const size = 9;
+        ctx.fillStyle = `rgba(${COLORS.edge}, ${Math.min(1, strength + 0.4) * fade(pb.depth)})`;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(tipX - ux * size - uy * size * 0.6, tipY - uy * size + ux * size * 0.6);
+        ctx.lineTo(tipX - ux * size + uy * size * 0.6, tipY - uy * size - ux * size * 0.6);
+        ctx.closePath();
+        ctx.fill();
       }
 
       // Points, far ones first so near ones sit on top.
@@ -219,11 +246,12 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
       v.projected.clear();
       for (const { idea, p, born } of drawn) {
         v.projected.set(idea.id, { x: p.x, y: p.y });
-        const alpha = fade(p.depth);
+        const alpha = fade(p.depth) * lit(idea.id);
         const grow = Math.min(1, (now - born) / 350);
-        const radius = (idea.parentId ? 3.6 : 4.2) * (0.4 + 0.6 * grow);
-        const rgb = idea.parentId ? COLORS.iteration : COLORS.original;
-        const active = idea.id === selectedId || idea.id === v.hoverId;
+        const iteration = idea.parentIds.length > 0;
+        const radius = (iteration ? 3.6 : 4.2) * (0.4 + 0.6 * grow);
+        const rgb = iteration ? COLORS.iteration : COLORS.original;
+        const active = selectedIds.includes(idea.id) || idea.id === v.hoverId;
 
         if (active) {
           ctx.strokeStyle = `rgba(${COLORS.iteration}, ${0.9 * alpha})`;
@@ -270,6 +298,7 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
     };
 
     const onDown = (e: PointerEvent) => {
+      if (e.shiftKey) e.preventDefault(); // no text selection on shift-click
       const v = view.current;
       v.drag = { x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch, moved: false };
       canvas.setPointerCapture(e.pointerId);
@@ -296,7 +325,7 @@ export function Space({ axes, ideas, mode, selectedId, onSelect, onHover }: Prop
       const v = view.current;
       const drag = v.drag;
       v.drag = null;
-      if (drag && !drag.moved) props.current.onSelect(pick(e.clientX, e.clientY).id);
+      if (drag && !drag.moved) props.current.onSelect(pick(e.clientX, e.clientY).id, e.shiftKey || e.metaKey || e.ctrlKey);
     };
     const onLeave = () => {
       view.current.hoverId = null;

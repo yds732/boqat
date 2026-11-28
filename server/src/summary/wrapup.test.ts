@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { marksFromVotes, tally, topVoted, wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
+import { iterationsOf, lineage, marksFromVotes, tally, topVoted, wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
 import type { PitchClient } from "../ai";
 import { Workspace } from "../workspace/workspace";
 import { WrapUp } from "./wrapup";
@@ -105,7 +105,7 @@ describe("the document", () => {
     const { ws, wrapUp, ann, bo, add } = setup(async () => AI_WRITING);
     const a = add(ann, "Laundry rave", "Dance while it spins.");
     const b = add(bo, "Snack swap");
-    const c = ws.iterate(bo, a, "Laundry rave with snacks", "Bring the snack swap.");
+    const c = ws.iterate(bo, [a], "Laundry rave with snacks", "Bring the snack swap.");
     if (!c.ok || !c.id) throw new Error("iterate failed");
     wrapUp.final(c.id);
     wrapUp.vote(b, "v1", -1);
@@ -122,6 +122,23 @@ describe("the document", () => {
     expect(md).toContain("- [ ] **Book a room**: Ask the porters for the bar.");
     expect(md).toContain("## Not decided (1)");
     expect(md).toContain("written by Claude");
+  });
+});
+
+describe("lineage", () => {
+  it("follows every inspiration back, oldest first, and finds direct iterations", () => {
+    const { ws, ann, add } = setup();
+    const a = add(ann, "A");
+    const b = add(ann, "B");
+    const unrelated = add(ann, "Unrelated");
+    const c = ws.iterate(ann, [a, b], "C", "");
+    if (!c.ok || !c.id) throw new Error("iterate failed");
+    const d = ws.iterate(ann, [c.id], "D", "");
+    if (!d.ok || !d.id) throw new Error("iterate failed");
+    const ideas = ws.state().ideas;
+    expect(lineage(ideas, d.id).map((i) => i.title)).toEqual(["A", "B", "C"]);
+    expect(iterationsOf(ideas, a).map((i) => i.title)).toEqual(["C"]);
+    expect(lineage(ideas, unrelated)).toEqual([]);
   });
 });
 

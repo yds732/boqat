@@ -102,23 +102,30 @@ export function topVoted(votes: Votes, ideaIds: string[]): string | null {
   return best?.id ?? null;
 }
 
-/** The ideas this one grew from, oldest first. */
+/**
+ * Every idea this one grew from: its inspirations, theirs, and so on back, oldest first.
+ * An idea can have several inspirations, so this is a set, not a single chain.
+ */
 export function lineage(ideas: WsIdea[], id: string): WsIdea[] {
   const byId = new Map(ideas.map((i) => [i.id, i]));
-  const chain: WsIdea[] = [];
   const seen = new Set<string>([id]);
-  let parentId = byId.get(id)?.parentId ?? null;
-  while (parentId && !seen.has(parentId) && byId.has(parentId)) {
+  const found: WsIdea[] = [];
+  const queue = [...(byId.get(id)?.parentIds ?? [])];
+  while (queue.length > 0) {
+    const parentId = queue.shift()!;
+    const parent = byId.get(parentId);
+    if (!parent || seen.has(parentId)) continue;
     seen.add(parentId);
-    const parent = byId.get(parentId)!;
-    chain.unshift(parent);
-    parentId = parent.parentId;
+    found.push(parent);
+    queue.push(...parent.parentIds);
   }
-  return chain;
+  // The workspace keeps ideas in the order they were added.
+  const order = new Map(ideas.map((i, n) => [i.id, n]));
+  return found.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
 }
 
 /** Ideas that built directly on this one. */
-export const iterationsOf = (ideas: WsIdea[], id: string): WsIdea[] => ideas.filter((i) => i.parentId === id);
+export const iterationsOf = (ideas: WsIdea[], id: string): WsIdea[] => ideas.filter((i) => i.parentIds.includes(id));
 
 const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
 
@@ -158,7 +165,7 @@ export function wrapUpMarkdown(state: WrapUpState, now = Date.now()): string {
     out.push(`- **Scores:** ${scoreLine(final, ws.axes)}`);
     out.push(`- **Votes:** ${voteLine(tally(votes, final.id))}`);
     const chain = lineage(ws.ideas, final.id);
-    if (chain.length) out.push(`- **Grew from:** ${chain.map((i) => `${i.title} (${i.authorName})`).join(" → ")}`);
+    if (chain.length) out.push(`- **Grew from:** ${chain.map((i) => `${i.title} (${i.authorName})`).join(", ")}`);
     const its = iterationsOf(ws.ideas, final.id);
     if (its.length) out.push(`- **Built on by:** ${its.map((i) => `${i.title} (${i.authorName})`).join(", ")}`);
     out.push("");

@@ -39,7 +39,7 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 .stage { position: relative; overflow: hidden; background:
   radial-gradient(1200px 700px at 60% 45%, #10141b 0%, var(--bg) 70%); }
-.space-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.space-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .space-canvas:active { cursor: grabbing; }
 
 @media (max-width: 860px) {
@@ -87,6 +87,13 @@ input:focus, textarea:focus { border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 
 .axis-input { display: flex; align-items: center; gap: 8px; }
+
+/* Moving an idea: a slider and an exact value per priority. */
+.position-input { display: flex; align-items: center; gap: 10px; }
+.position-input input[type="range"] {
+  flex: 1; padding: 0; border: none; background: none; accent-color: var(--accent); cursor: pointer;
+}
+.position-input input[type="number"] { width: 72px; flex: none; font-family: var(--mono); font-size: 12px; }
 .axis-key {
   font-family: var(--mono); font-size: 11px; color: var(--accent); width: 20px; height: 20px;
   display: inline-grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 4px; flex: none;
@@ -188,3 +195,53 @@ div.coords.muted { display: block; border: 0; background: none; font-size: 12px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
 }
 .join-card p { margin: 0 0 6px; }
+
+/* Sample data */
+.sample-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sample-people label, .sample-check { display: flex; align-items: baseline; gap: 8px; font-size: 13px; cursor: pointer; }
+.sample-people strong { font-weight: 600; flex: none; }
+.sample-results { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.sample-results p { margin: 0; }
+.sample-guesses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sample-guesses li { display: flex; flex-direction: column; gap: 2px; }
+.sample-guess-title { text-align: left; font-size: 13px; }
+.sample-guess-axes { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: 11px; }
+.guess-ok { color: var(--accent); }
+.guess-bad { color: var(--danger); }
+.sample-people input, .sample-check input { width: auto; flex: none; }
+.section select { width: 100%; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; padding: 8px 10px; color: inherit; font: inherit; }
+/* ---------- Links, several selected, inspirations view ---------- */
+
+.wide { width: 100%; }
+.ghost.on { border-color: var(--accent); color: var(--accent); }
+
+.arrow-key {
+  display: inline-block; width: 16px; height: 1px; background: var(--accent); position: relative; vertical-align: middle;
+}
+.arrow-key::after {
+  content: ""; position: absolute; right: -1px; top: -3px;
+  border-left: 6px solid var(--accent); border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent;
+}
+
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips li {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 4px 3px 9px;
+  border: 1px solid var(--line-strong); border-radius: 999px; max-width: 100%;
+}
+.chips li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
+.chip-x:hover { color: var(--text); }
+
+.links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.links li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.links-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.small-seg { flex: none; }
+.small-seg button { padding: 4px 8px; font-size: 11px; font-family: var(--mono); }
+
+.focus-banner {
+  position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: var(--panel);
+  border-radius: 999px; padding: 5px 14px; white-space: nowrap; max-width: calc(100% - 32px);
+}
+.focus-banner strong { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }

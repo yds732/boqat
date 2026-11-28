@@ -20,6 +20,8 @@ export function attachWorkspace(nsp: WorkspaceNamespace, workspace: Workspace): 
       const res = workspace.join(payload?.name, payload?.userId);
       userId = res.userId;
       reply(ack, res);
+      // A returning user changes nothing, so nothing is broadcast: send them the state.
+      socket.emit("ws:state", workspace.state());
     });
     socket.on("ws:setup", (payload, ack) => {
       reply(ack, userId ? workspace.setup(payload?.prompt, payload?.axes) : notJoined);
@@ -30,8 +32,14 @@ export function attachWorkspace(nsp: WorkspaceNamespace, workspace: Workspace): 
     socket.on("ws:edit", (payload, ack) => {
       reply(ack, userId ? workspace.edit(userId, payload?.ideaId, payload?.title, payload?.details) : notJoined);
     });
+    socket.on("ws:move", (payload, ack) => {
+      reply(ack, userId ? workspace.move(userId, payload?.ideaId, payload?.position) : notJoined);
+    });
     socket.on("ws:iterate", (payload, ack) => {
-      reply(ack, userId ? workspace.iterate(userId, payload?.parentId, payload?.title, payload?.details) : notJoined);
+      reply(ack, userId ? workspace.iterate(userId, payload?.parentIds, payload?.title, payload?.details) : notJoined);
+    });
+    socket.on("ws:connect", (payload, ack) => {
+      reply(ack, userId ? workspace.connect(payload?.ideaId, payload?.inspiredBy, payload?.inspires) : notJoined);
     });
     socket.on("ws:reset", () => {
       if (userId) workspace.reset();

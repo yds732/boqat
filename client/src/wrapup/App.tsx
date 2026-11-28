@@ -285,7 +285,7 @@ function DecideCard(props: {
   return (
     <li className={`card ${mark ?? ""} ${isFinal ? "final" : ""}`}>
       <div className="card-title">
-        {idea.parentId && <span className="tag">iteration</span>}
+        {idea.parentIds.length > 0 && <span className="tag">iteration</span>}
         {props.isTop && <span className="tag tag-top">most votes</span>}
         {idea.title}
       </div>
@@ -340,7 +340,7 @@ function FinalIdea({ idea, ideas, axes, votes }: { idea: WsIdea; ideas: WsIdea[]
         {chain.length > 0 && (
           <>
             <dt>Grew from</dt>
-            <dd>{chain.map((i) => `${i.title} (${i.authorName})`).join(" → ")}</dd>
+            <dd>{chain.map((i) => `${i.title} (${i.authorName})`).join(", ")}</dd>
           </>
         )}
         {its.length > 0 && (

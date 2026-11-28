@@ -6,7 +6,7 @@ export type Vec3 = [number, number, number];
 
 export const MAX_AXES = 3;
 export const MIN_IDEAS_TO_PLOT = 3;
-/** The first round of ideas is scaled to fill -10..10 on every axis. */
+/** Every position is within -AXIS_RANGE..AXIS_RANGE on every axis. The first round fills it. */
 export const AXIS_RANGE = 10;
 export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 400, name: 16 } as const;
 
@@ -16,12 +16,18 @@ export interface WsIdea {
   details: string;
   authorId: string;
   authorName: string;
-  /** The idea this one iterates on, or null for an original idea. */
-  parentId: string | null;
+  /**
+   * The ideas that inspired this one: each is a link that points from that idea to
+   * this one. Empty for an original idea.
+   */
+  parentIds: string[];
   /** Where it sits in the cube. Null until the first round is plotted. */
   position: Vec3 | null;
-  /** "ai" = placed by the AI; "estimate" = the AI was unavailable, so this is a rough spot. */
-  placement: "waiting" | "placing" | "ai" | "estimate";
+  /**
+   * "ai" = placed by the AI; "estimate" = the AI was unavailable, so this is a rough spot;
+   * "manual" = its author set the position by hand.
+   */
+  placement: "waiting" | "placing" | "ai" | "estimate" | "manual";
   createdAt: number;
 }
 
@@ -44,10 +50,21 @@ export interface WsClientEvents {
   /** Sets the prompt and the priorities. Changing the priorities re-plots every idea. */
   "ws:setup": (payload: { prompt: string; axes: string[] }, ack: (res: WsAck) => void) => void;
   "ws:add": (payload: { title: string; details: string }, ack: (res: WsAck) => void) => void;
-  /** Only the idea's author can edit it. */
+  /** Anyone can edit any idea. */
   "ws:edit": (payload: { ideaId: string; title: string; details: string }, ack: (res: WsAck) => void) => void;
-  /** Builds a new idea on an existing one by adding features. */
-  "ws:iterate": (payload: { parentId: string; title: string; details: string }, ack: (res: WsAck) => void) => void;
+  /**
+   * Sets an idea's position by hand, one value per priority, each clamped to
+   * -AXIS_RANGE..AXIS_RANGE. Null puts it back where the AI placed it. Anyone can move any idea.
+   */
+  "ws:move": (payload: { ideaId: string; position: number[] | null }, ack: (res: WsAck) => void) => void;
+  /** Builds a new idea on one or more existing ones: it is linked from each of them. */
+  "ws:iterate": (payload: { parentIds: string[]; title: string; details: string }, ack: (res: WsAck) => void) => void;
+  /**
+   * Replaces every link of one idea. `inspiredBy` point into it (they become its parentIds);
+   * `inspires` point out of it (it is added to their parentIds, and removed from every other
+   * idea's). An id can't be in both lists. Links don't move any idea.
+   */
+  "ws:connect": (payload: { ideaId: string; inspiredBy: string[]; inspires: string[] }, ack: (res: WsAck) => void) => void;
   /** Clears the prompt, priorities and ideas to start a new project. */
   "ws:reset": () => void;
 }

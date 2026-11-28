@@ -54,7 +54,7 @@ export function userMessage(req: WriteRequest): string {
   const final = req.ideas.find((i) => i.id === req.finalId)!;
   const lines = [`Project prompt: ${req.prompt}`, `Priorities: ${req.axes.join(", ")}`, "", `Final idea: ${describe(final, req.axes, req.votes)}`];
   const chain = lineage(req.ideas, final.id);
-  if (chain.length) lines.push(`It grew from: ${chain.map((i) => describe(i, req.axes)).join(" -> ")}`);
+  if (chain.length) lines.push(`It grew from: ${chain.map((i) => describe(i, req.axes)).join("; ")}`);
   const its = iterationsOf(req.ideas, final.id);
   if (its.length) lines.push(`Iterations built on it: ${its.map((i) => describe(i, req.axes)).join("; ")}`);
   const group = (mark: IdeaMark) => req.ideas.filter((i) => i.id !== final.id && req.marks[i.id] === mark);
@@ -159,7 +159,7 @@ export function templateWriting(req: WriteRequest): WrapUpWriting {
     `${people === 1 ? "One person" : `${people} people`} wrote ${req.ideas.length} ${req.ideas.length === 1 ? "idea" : "ideas"} for "${req.prompt}" and chose ${final.title} as the final idea.`,
   ];
   if (best) summaryParts.push(`It scores best on ${best.axis} (${fmt(best.score)})${worst ? ` and lowest on ${worst.axis} (${fmt(worst.score)})` : ""}.`);
-  if (chain.length) summaryParts.push(`It grew from ${chain.map((i) => i.title).join(", then ")}.`);
+  if (chain.length) summaryParts.push(`It grew from ${chain.map((i) => i.title).join(", ")}.`);
   const t = tally(req.votes, final.id);
   if (t.up + t.down > 0) summaryParts.push(`It got ${t.up} up ${t.up === 1 ? "vote" : "votes"} and ${t.down} down.`);
   if (kept.length) summaryParts.push(`${kept.length} other ${kept.length === 1 ? "idea was" : "ideas were"} voted up and kept as material to borrow from.`);
