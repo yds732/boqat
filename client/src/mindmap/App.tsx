@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { childrenOf, type CardEdit, type MapCard, type MindMapState, type MmAck, type Presence } from "@idea-collider/shared/mindmap";
 import { StageBar } from "../common/StageBar";
 import { loadUser, saveUser, send, socket, type MmCall, type User } from "./client";
+import { Flatten } from "./Flatten";
 import { History } from "./history";
 import { bounds, layoutTree } from "./layout";
 import { MapCanvas, type View } from "./MapCanvas";
@@ -23,6 +24,7 @@ export function App() {
   const [editing, setEditing] = useState<{ id: string; seed: string | null } | null>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [error, setError] = useState("");
+  const [flattening, setFlattening] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const history = useRef(new History<Step>());
   const [, setHistoryTick] = useState(0);
@@ -87,6 +89,7 @@ export function App() {
     if (!fitted.current) {
       fitted.current = true;
       fit();
+      if (state && !seenFlatten(state.workspace.prompt)) setFlattening(true);
     }
   }, [state?.cards.length, fit]);
 
@@ -284,6 +287,7 @@ export function App() {
               onPin={pinCard}
               onAddChild={(id) => void addChild(id)}
               onDropIdea={addIdea}
+              hidden={flattening}
             />
           ) : (
             <div className="mm-empty">
@@ -309,6 +313,17 @@ export function App() {
             </div>
           )}
 
+          {flattening && built ? (
+            <Flatten
+              ideas={state.workspace.ideas}
+              targets={flattenTargets(state.cards, placed, view)}
+              centreIdeaId={state.cards.find((c) => c.id === state.centreId)?.sourceIds[0] ?? null}
+              onDone={() => {
+                setFlattening(false);
+                markFlattened(state.workspace.prompt);
+              }}
+            />
+          ) : null}
           {built ? (
             <div className="mm-topbar" role="toolbar" aria-label="Map">
               <button type="button" disabled={!history.current.canUndo} onClick={() => void undo()} title="Undo (Ctrl-Z)" aria-label="Undo">
@@ -319,6 +334,9 @@ export function App() {
               </button>
               <button type="button" onClick={fit} title="Fit to screen" aria-label="Fit to screen">
                 ⤢
+              </button>
+              <button type="button" onClick={() => setFlattening(true)} title="Replay the 3D to map animation" aria-label="Replay animation">
+                ▶
               </button>
               <button type="button" className={drawer ? "on" : ""} onClick={() => setDrawer((d) => !d)}>
                 + Ideas
@@ -383,4 +401,31 @@ function Join({ onJoin }: { onJoin: (name: string) => void }) {
       </form>
     </div>
   );
+}
+
+const flattenKey = (prompt: string) => `map-flattened:${prompt}`;
+function seenFlatten(prompt: string): boolean {
+  try {
+    return localStorage.getItem(flattenKey(prompt)) === "1";
+  } catch {
+    return false;
+  }
+}
+function markFlattened(prompt: string): void {
+  try {
+    localStorage.setItem(flattenKey(prompt), "1");
+  } catch {
+    // Storage blocked: it plays again next time.
+  }
+}
+
+/** Where each source idea's card sits on screen, for the animation to land on. */
+function flattenTargets(cards: MapCard[], placed: ReturnType<typeof layoutTree>, view: View): Map<string, [number, number]> {
+  const out = new Map<string, [number, number]>();
+  for (const c of cards) {
+    const at = placed.get(c.id);
+    if (!at) continue;
+    for (const id of c.sourceIds) out.set(id, [view.x + at.x * view.scale, view.y + at.y * view.scale]);
+  }
+  return out;
 }
