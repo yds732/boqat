@@ -1,5 +1,13 @@
 # Idea Collider — Handover
 
+> **Direction change (28 Nov 2026): the project is now the Idea Space workspace.**
+> Someone sets a prompt and up to 3 priorities, which become the axes of a 3D cube. People add ideas (title + details).
+> Once there are 3 ideas, the AI places them, scaled to fill -10..10 on every axis; that scale is then fixed, so later
+> ideas and iterations can land beyond the cube. Anyone can iterate on any idea; the AI decides which way the iteration
+> pushes. Only an idea's author can edit it. Code: `shared/workspace.ts` (contract), `server/src/workspace/`,
+> `client/workspace.html` + `client/src/workspace/`. The app opens on it at `/`. The original Collider game below still
+> runs at `/screen.html` and `/phone.html`, but new work goes into the workspace.
+
 Hackathon theme: **"Out of sync: build something around a mismatch, fix it, play with it, or make something that only works when the timing is off."**
 
 Put this file in the root of the new project, ideally saved as `CLAUDE.md` so Claude Code reads it automatically. Everything below is the spec. If something isn't written here, it's out of scope.

@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import type { WorkspaceState } from "@idea-collider/shared/workspace";
+import type { Placer, PlaceRequest } from "./placer";
+import { Workspace } from "./workspace";
+
+/** A fake AI: scores come from a table keyed by idea title. */
+function fakePlacer(table: Record<string, number[]>) {
+  const calls: PlaceRequest[] = [];
+  const placer: Placer = async (req) => {
+    calls.push(req);
+    const out: Record<string, number[]> = {};
+    for (const idea of req.ideas) {
+      const score = table[idea.title];
+      if (score) out[idea.id] = score;
+    }
+    return out;
+  };
+  return { placer, calls };
+}
+
+function setup(placer: Placer | null) {
+  const states: WorkspaceState[] = [];
+  const ws = new Workspace({ placer, isProfane: (t) => t.includes("rude"), onChange: (s) => states.push(s) });
+  const ann = ws.join("Ann").userId;
+  const bo = ws.join("Bo").userId;
+  return { ws, ann, bo, states };
+}
+
+const byTitle = (ws: Workspace, title: string) => ws.state().ideas.find((i) => i.title === title)!;
+
+describe("Workspace", () => {
+  it("takes a prompt and at most three priorities", () => {
+    const { ws } = setup(null);
+    expect(ws.setup("Make Week 5 less miserable", ["Cost", "Fun", "Effort", "Extra"]).ok).toBe(false);
+    expect(ws.setup("Make Week 5 less miserable", []).ok).toBe(false);
+    expect(ws.setup("Make Week 5 less miserable", [" Cost ", "Fun"]).ok).toBe(true);
+    expect(ws.state().axes).toEqual(["Cost", "Fun"]);
+  });
+
+  it("waits for three ideas before plotting anything", async () => {
+    const { placer, calls } = fakePlacer({ A: [1, 1, 1], B: [2, 2, 2] });
+    const { ws, ann, bo } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    ws.add(ann, "A", "");
+    ws.add(bo, "B", "");
+    await ws.settled();
+    expect(calls).toHaveLength(0);
+    expect(ws.state().ideas.every((i) => i.position === null && i.placement === "waiting")).toBe(true);
+  });
+
+  it("scales the first round to fill -10 to 10 on every axis", async () => {
+    const { placer } = fakePlacer({ A: [0, 4, 5], B: [2, 6, 5], C: [1, 5, 9] });
+    const { ws, ann, bo } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    ws.add(ann, "A", "");
+    ws.add(bo, "B", "");
+    ws.add(ann, "C", "");
+    await ws.settled();
+    expect(ws.state().calibrated).toBe(true);
+    expect(byTitle(ws, "A").position).toEqual([-10, -10, -10]);
+    expect(byTitle(ws, "B").position).toEqual([10, 10, -10]);
+    expect(byTitle(ws, "C").position).toEqual([0, 0, 10]);
+    expect(byTitle(ws, "A").placement).toBe("ai");
+  });
+
+  it("lets an iteration push past 10, on the scale the first round set", async () => {
+    const { placer, calls } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5], "A plus": [15, 0, 5] });
+    const { ws, ann, bo } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const parent = byTitle(ws, "A");
+    expect(ws.iterate(bo, parent.id, "A plus", "adds a free bus").ok).toBe(true);
+    await ws.settled();
+    const child = byTitle(ws, "A plus");
+    expect(child.parentId).toBe(parent.id);
+    expect(child.position).toEqual([20, -10, 0]);
+    // The AI is told what the new idea builds on, and where that idea sits.
+    const last = calls.at(-1)!;
+    expect(last.ideas[0].parent).toEqual({ title: "A", details: "", score: [0, 0, 0] });
+  });
+
+  it("only lets the author edit an idea, and re-plots it after the edit", async () => {
+    const { placer } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5], "C v2": [10, 0, 0] });
+    const { ws, ann, bo } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const c = byTitle(ws, "C");
+    expect(ws.edit(bo, c.id, "hijacked", "").ok).toBe(false);
+    expect(ws.edit(ann, c.id, "C v2", "now cheaper").ok).toBe(true);
+    await ws.settled();
+    expect(byTitle(ws, "C v2").position).toEqual([10, -10, -10]);
+  });
+
+  it("re-plots every idea when the priorities change", async () => {
+    const { placer, calls } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5] });
+    const { ws, ann } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const before = calls.length;
+    ws.setup("p", ["Speed", "Fun"]);
+    await ws.settled();
+    expect(calls.length).toBe(before + 1);
+    expect(calls.at(-1)!.axes).toEqual(["Speed", "Fun"]);
+    expect(calls.at(-1)!.ideas).toHaveLength(3);
+    // A third coordinate is unused with two priorities.
+    expect(byTitle(ws, "B").position).toEqual([10, 10, 0]);
+  });
+
+  it("gives a rough spot, marked as an estimate, when the AI is unavailable", async () => {
+    const { ws, ann } = setup(null);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    for (const idea of ws.state().ideas) {
+      expect(idea.placement).toBe("estimate");
+      expect(idea.position).not.toBeNull();
+      for (const v of idea.position!) expect(Math.abs(v)).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("falls back to an estimate when the AI call fails", async () => {
+    const failing: Placer = async () => null;
+    const { ws, ann } = setup(failing);
+    ws.setup("p", ["Cost"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    expect(ws.state().ideas.every((i) => i.placement === "estimate")).toBe(true);
+  });
+
+  it("rejects empty, too long and rude ideas, and ideas before a prompt is set", () => {
+    const { ws, ann } = setup(null);
+    expect(ws.add(ann, "A", "").ok).toBe(false);
+    ws.setup("p", ["Cost"]);
+    expect(ws.add(ann, "  ", "").ok).toBe(false);
+    expect(ws.add(ann, "x".repeat(61), "").ok).toBe(false);
+    expect(ws.add(ann, "a rude idea", "").ok).toBe(false);
+    expect(ws.add("nobody", "A", "").ok).toBe(false);
+    expect(ws.add(ann, "A", "details").ok).toBe(true);
+  });
+
+  it("gives a returning user the same id", () => {
+    const { ws, ann } = setup(null);
+    expect(ws.join("Ann again", ann).userId).toBe(ann);
+  });
+
+  it("starts a new project on reset", async () => {
+    const { ws, ann } = setup(null);
+    ws.setup("p", ["Cost"]);
+    ws.add(ann, "A", "");
+    ws.reset();
+    expect(ws.state()).toMatchObject({ prompt: "", axes: [], ideas: [], calibrated: false });
+  });
+});

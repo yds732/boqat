@@ -1,0 +1,404 @@
+// The idea workspace: a prompt, up to three priorities as axes, and ideas the
+// AI places in that space. The first round (at least 3 ideas) is scaled to fill
+// -10..10 on every axis, and that scale is then fixed, so later ideas and
+// iterations can land beyond the cube.
+
+import { randomUUID } from "node:crypto";
+import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  AXIS_RANGE,
+  LIMITS,
+  MAX_AXES,
+  MIN_IDEAS_TO_PLOT,
+  type Vec3,
+  type WorkspaceState,
+  type WsAck,
+  type WsIdea,
+} from "@idea-collider/shared/workspace";
+import type { ProfanityCheck } from "../profanity";
+import type { Placer, PlaceRequest } from "./placer";
+
+export interface WorkspaceOptions {
+  placer: Placer | null;
+  isProfane: ProfanityCheck;
+  onChange: (state: WorkspaceState) => void;
+  /** Where to save the workspace so it survives a restart. Leave out to keep it in memory only. */
+  file?: string;
+}
+
+interface Scale {
+  min: number;
+  max: number;
+}
+
+interface Saved {
+  prompt: string;
+  axes: string[];
+  ideas: WsIdea[];
+  users: Array<[string, string]>;
+  raw: Array<[string, number[]]>;
+  rawBy: Array<[string, "ai" | "estimate"]>;
+  scales: Scale[] | null;
+}
+
+const clean = (text: unknown, max: number): string =>
+  typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max + 1) : "";
+
+/** A stable pseudo-random number in -1..1 from a string. */
+function hashUnit(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) / 4294967295) * 2 - 1;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+export class Workspace {
+  private prompt = "";
+  private axes: string[] = [];
+  private ideas: WsIdea[] = [];
+  private users = new Map<string, string>();
+  /** The AI's own scores, before scaling. */
+  private raw = new Map<string, number[]>();
+  private rawBy = new Map<string, "ai" | "estimate">();
+  /** Fixed per-axis scale, set by the first round. */
+  private scales: Scale[] | null = null;
+  /** Bumped by every change that makes scores stale. */
+  private generation = 0;
+  private queue: Promise<void> = Promise.resolve();
+  private running = false;
+  private rerun = false;
+
+  constructor(private readonly opts: WorkspaceOptions) {
+    this.load();
+  }
+
+  // ---------- People ----------
+
+  join(rawName: unknown, userId?: string): { userId: string; name: string } {
+    const name = clean(rawName, LIMITS.name).slice(0, LIMITS.name) || "Guest";
+    const safeName = this.opts.isProfane(name) ? "Guest" : name;
+    if (userId && this.users.has(userId)) return { userId, name: this.users.get(userId)! };
+    const id = randomUUID();
+    this.users.set(id, safeName);
+    this.changed();
+    return { userId: id, name: safeName };
+  }
+
+  // ---------- Prompt and priorities ----------
+
+  setup(rawPrompt: unknown, rawAxes: unknown): WsAck {
+    const prompt = clean(rawPrompt, LIMITS.prompt);
+    if (!prompt) return { ok: false, error: "Write the prompt first." };
+    if (prompt.length > LIMITS.prompt) return { ok: false, error: `Keep the prompt to ${LIMITS.prompt} characters.` };
+    const axes = Array.isArray(rawAxes) ? rawAxes.map((a) => clean(a, LIMITS.axis)).filter(Boolean) : [];
+    if (axes.length < 1) return { ok: false, error: "Add at least one priority." };
+    if (axes.length > MAX_AXES) return { ok: false, error: `Use at most ${MAX_AXES} priorities.` };
+    if (axes.some((a) => a.length > LIMITS.axis)) return { ok: false, error: `Keep each priority to ${LIMITS.axis} characters.` };
+    if (this.opts.isProfane(prompt) || axes.some((a) => this.opts.isProfane(a))) {
+      return { ok: false, error: "Let's keep it friendly. Try different words." };
+    }
+
+    const axesChanged = axes.join("\n") !== this.axes.join("\n");
+    const promptChanged = prompt !== this.prompt;
+    this.prompt = prompt;
+    this.axes = axes;
+    if (axesChanged || promptChanged) {
+      // New priorities mean a new space: every idea is scored again and the scale is reset.
+      this.raw.clear();
+      this.rawBy.clear();
+      this.scales = null;
+      this.generation++;
+    }
+    this.changed();
+    this.schedule();
+    return { ok: true };
+  }
+
+  // ---------- Ideas ----------
+
+  add(userId: string, rawTitle: unknown, rawDetails: unknown): WsAck {
+    return this.createIdea(userId, rawTitle, rawDetails, null);
+  }
+
+  iterate(userId: string, parentId: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
+    const parent = this.ideas.find((i) => i.id === parentId);
+    if (!parent) return { ok: false, error: "That idea no longer exists." };
+    return this.createIdea(userId, rawTitle, rawDetails, parent.id);
+  }
+
+  /** Only the author can edit an idea. */
+  edit(userId: string, ideaId: unknown, rawTitle: unknown, rawDetails: unknown): WsAck {
+    const idea = this.ideas.find((i) => i.id === ideaId);
+    if (!idea) return { ok: false, error: "That idea no longer exists." };
+    if (idea.authorId !== userId) return { ok: false, error: "Only the person who wrote this idea can edit it." };
+    const checked = this.checkText(rawTitle, rawDetails);
+    if (!checked.ok) return checked.ack;
+    idea.title = checked.title;
+    idea.details = checked.details;
+    this.raw.delete(idea.id);
+    this.rawBy.delete(idea.id);
+    this.generation++;
+    this.changed();
+    this.schedule();
+    return { ok: true, id: idea.id };
+  }
+
+  reset(): void {
+    this.prompt = "";
+    this.axes = [];
+    this.ideas = [];
+    this.raw.clear();
+    this.rawBy.clear();
+    this.scales = null;
+    this.generation++;
+    this.changed();
+  }
+
+  // ---------- State ----------
+
+  state(): WorkspaceState {
+    return {
+      prompt: this.prompt,
+      axes: [...this.axes],
+      ideas: this.ideas.map((i) => ({ ...i, position: i.position ? ([...i.position] as Vec3) : null })),
+      userCount: this.users.size,
+      calibrated: this.scales !== null,
+      aiAvailable: this.opts.placer !== null,
+    };
+  }
+
+  /** Resolves once every idea that can be placed has been placed. For tests and shutdown. */
+  async settled(): Promise<void> {
+    let last: Promise<void> | undefined;
+    while (last !== this.queue) {
+      last = this.queue;
+      await last;
+    }
+  }
+
+  // ---------- Placement ----------
+
+  private createIdea(userId: string, rawTitle: unknown, rawDetails: unknown, parentId: string | null): WsAck {
+    const author = this.users.get(userId);
+    if (!author) return { ok: false, error: "Join first." };
+    if (!this.prompt || this.axes.length === 0) return { ok: false, error: "Set the prompt and priorities first." };
+    const checked = this.checkText(rawTitle, rawDetails);
+    if (!checked.ok) return checked.ack;
+    const idea: WsIdea = {
+      id: randomUUID().slice(0, 8),
+      title: checked.title,
+      details: checked.details,
+      authorId: userId,
+      authorName: author,
+      parentId,
+      position: null,
+      placement: "waiting",
+      createdAt: Date.now(),
+    };
+    this.ideas.push(idea);
+    this.generation++;
+    this.changed();
+    this.schedule();
+    return { ok: true, id: idea.id };
+  }
+
+  private checkText(
+    rawTitle: unknown,
+    rawDetails: unknown,
+  ): { ok: true; title: string; details: string } | { ok: false; ack: WsAck } {
+    const title = clean(rawTitle, LIMITS.title);
+    const details = clean(rawDetails, LIMITS.details);
+    if (!title) return { ok: false, ack: { ok: false, error: "Give the idea a title." } };
+    if (title.length > LIMITS.title) return { ok: false, ack: { ok: false, error: `Keep the title to ${LIMITS.title} characters.` } };
+    if (details.length > LIMITS.details) {
+      return { ok: false, ack: { ok: false, error: `Keep the details to ${LIMITS.details} characters.` } };
+    }
+    if (this.opts.isProfane(title) || this.opts.isProfane(details)) {
+      return { ok: false, ack: { ok: false, error: "Let's keep it friendly. Try different words." } };
+    }
+    return { ok: true, title, details };
+  }
+
+  /** Runs placement after the current change. Calls never overlap. */
+  private schedule(): void {
+    if (this.running) {
+      this.rerun = true;
+      return;
+    }
+    this.running = true;
+    this.queue = this.queue.then(async () => {
+      try {
+        do {
+          this.rerun = false;
+          await this.placeAll();
+        } while (this.rerun);
+      } finally {
+        this.running = false;
+      }
+    });
+  }
+
+  private async placeAll(): Promise<void> {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if (this.axes.length === 0 || this.ideas.length < MIN_IDEAS_TO_PLOT) {
+        for (const idea of this.ideas) {
+          idea.position = null;
+          idea.placement = "waiting";
+        }
+        this.changed();
+        return;
+      }
+      const pending = this.scales ? this.ideas.filter((i) => !this.raw.has(i.id)) : [...this.ideas];
+      if (pending.length === 0) return;
+
+      const generation = this.generation;
+      for (const idea of pending) idea.placement = "placing";
+      this.changed();
+      const scores = await this.score(pending);
+      if (generation !== this.generation) continue; // something changed meanwhile: score again
+
+      for (const idea of pending) {
+        this.raw.set(idea.id, scores[idea.id].values);
+        this.rawBy.set(idea.id, scores[idea.id].by);
+      }
+      if (!this.scales) this.scales = this.calibrate();
+      this.applyPositions();
+      this.changed();
+      return;
+    }
+  }
+
+  private async score(list: WsIdea[]): Promise<Record<string, { values: number[]; by: "ai" | "estimate" }>> {
+    const n = this.axes.length;
+    const req: PlaceRequest = {
+      prompt: this.prompt,
+      axes: [...this.axes],
+      ideas: list.map((idea) => {
+        const parent = idea.parentId ? this.ideas.find((p) => p.id === idea.parentId) : undefined;
+        return {
+          id: idea.id,
+          title: idea.title,
+          details: idea.details,
+          ...(parent
+            ? { parent: { title: parent.title, details: parent.details, ...(this.raw.has(parent.id) ? { score: this.raw.get(parent.id) } : {}) } }
+            : {}),
+        };
+      }),
+      anchors: this.ideas
+        .filter((i) => this.raw.has(i.id) && !list.includes(i))
+        .slice(0, 30)
+        .map((i) => ({ title: i.title, score: this.raw.get(i.id)! })),
+    };
+
+    let result: Record<string, number[]> | null = null;
+    if (this.opts.placer) {
+      try {
+        result = await this.opts.placer(req);
+      } catch {
+        result = null;
+      }
+    }
+
+    const out: Record<string, { values: number[]; by: "ai" | "estimate" }> = {};
+    for (const idea of list) {
+      const fromAi = result?.[idea.id];
+      if (fromAi && fromAi.length >= n && fromAi.slice(0, n).every(Number.isFinite)) {
+        out[idea.id] = { values: fromAi.slice(0, n), by: "ai" };
+      } else {
+        out[idea.id] = { values: this.estimate(idea), by: "estimate" };
+      }
+    }
+    return out;
+  }
+
+  /** A rough, stable spot for when the AI is unavailable: near the parent, or spread out. */
+  private estimate(idea: WsIdea): number[] {
+    const parentRaw = idea.parentId ? this.raw.get(idea.parentId) : undefined;
+    return this.axes.map((axis, i) => {
+      const jitter = hashUnit(`${idea.id}:${idea.title}:${axis}:${i}`);
+      return parentRaw ? round(parentRaw[i] + jitter * 3) : round(jitter * AXIS_RANGE);
+    });
+  }
+
+  /** Fixes the scale from the original ideas so they fill -10..10 on every axis. */
+  private calibrate(): Scale[] {
+    const originals = this.ideas.filter((i) => i.parentId === null && this.raw.has(i.id));
+    const basis = originals.length > 0 ? originals : this.ideas.filter((i) => this.raw.has(i.id));
+    return this.axes.map((_, axis) => {
+      const values = basis.map((i) => this.raw.get(i.id)![axis]);
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      if (!Number.isFinite(min) || max - min < 1e-6) {
+        const mid = Number.isFinite(min) ? min : 0;
+        return { min: mid - AXIS_RANGE, max: mid + AXIS_RANGE };
+      }
+      return { min, max };
+    });
+  }
+
+  private applyPositions(): void {
+    if (!this.scales) return;
+    for (const idea of this.ideas) {
+      const raw = this.raw.get(idea.id);
+      if (!raw) continue;
+      const position: Vec3 = [0, 0, 0];
+      this.scales.forEach((scale, axis) => {
+        const t = (raw[axis] - scale.min) / (scale.max - scale.min);
+        position[axis] = round(-AXIS_RANGE + 2 * AXIS_RANGE * t);
+      });
+      idea.position = position;
+      idea.placement = this.rawBy.get(idea.id) ?? "estimate";
+    }
+  }
+
+  // ---------- Saving ----------
+
+  private changed(): void {
+    this.save();
+    this.opts.onChange(this.state());
+  }
+
+  private save(): void {
+    if (!this.opts.file) return;
+    const saved: Saved = {
+      prompt: this.prompt,
+      axes: this.axes,
+      ideas: this.ideas,
+      users: [...this.users],
+      raw: [...this.raw],
+      rawBy: [...this.rawBy],
+      scales: this.scales,
+    };
+    try {
+      mkdirSync(path.dirname(this.opts.file), { recursive: true });
+      const tmp = `${this.opts.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(saved));
+      renameSync(tmp, this.opts.file);
+    } catch (err) {
+      console.error("Could not save the workspace:", err);
+    }
+  }
+
+  private load(): void {
+    if (!this.opts.file) return;
+    try {
+      const saved = JSON.parse(readFileSync(this.opts.file, "utf8")) as Saved;
+      this.prompt = saved.prompt ?? "";
+      this.axes = saved.axes ?? [];
+      this.ideas = saved.ideas ?? [];
+      this.users = new Map(saved.users ?? []);
+      this.raw = new Map(saved.raw ?? []);
+      this.rawBy = new Map(saved.rawBy ?? []);
+      this.scales = saved.scales ?? null;
+      for (const idea of this.ideas) if (idea.placement === "placing") idea.placement = "waiting";
+      this.schedule();
+    } catch {
+      // Nothing saved yet.
+    }
+  }
+}

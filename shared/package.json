@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./protocol": "./protocol.ts"
+    "./protocol": "./protocol.ts",
+    "./workspace": "./workspace.ts"
   }
 }

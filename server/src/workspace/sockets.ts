@@ -1,0 +1,40 @@
+// Connects the /workspace Socket.IO namespace to the Workspace.
+
+import type { Namespace } from "socket.io";
+import type { WsClientEvents, WsServerEvents } from "@idea-collider/shared/workspace";
+import type { Workspace } from "./workspace";
+
+export type WorkspaceNamespace = Namespace<WsClientEvents, WsServerEvents>;
+
+export function attachWorkspace(nsp: WorkspaceNamespace, workspace: Workspace): void {
+  nsp.on("connection", (socket) => {
+    let userId: string | undefined;
+    socket.emit("ws:state", workspace.state());
+
+    const reply = <T>(ack: unknown, value: T) => {
+      if (typeof ack === "function") ack(value);
+    };
+    const notJoined = { ok: false as const, error: "Join first." };
+
+    socket.on("ws:join", (payload, ack) => {
+      const res = workspace.join(payload?.name, payload?.userId);
+      userId = res.userId;
+      reply(ack, res);
+    });
+    socket.on("ws:setup", (payload, ack) => {
+      reply(ack, userId ? workspace.setup(payload?.prompt, payload?.axes) : notJoined);
+    });
+    socket.on("ws:add", (payload, ack) => {
+      reply(ack, userId ? workspace.add(userId, payload?.title, payload?.details) : notJoined);
+    });
+    socket.on("ws:edit", (payload, ack) => {
+      reply(ack, userId ? workspace.edit(userId, payload?.ideaId, payload?.title, payload?.details) : notJoined);
+    });
+    socket.on("ws:iterate", (payload, ack) => {
+      reply(ack, userId ? workspace.iterate(userId, payload?.parentId, payload?.title, payload?.details) : notJoined);
+    });
+    socket.on("ws:reset", () => {
+      if (userId) workspace.reset();
+    });
+  });
+}

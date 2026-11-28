@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         phone: fileURLToPath(new URL("./phone.html", import.meta.url)),
         screen: fileURLToPath(new URL("./screen.html", import.meta.url)),
+        workspace: fileURLToPath(new URL("./workspace.html", import.meta.url)),
       },
     },
   },

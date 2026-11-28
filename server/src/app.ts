@@ -5,6 +5,7 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
+import path from "node:path";
 import express, { type Express } from "express";
 import { Server } from "socket.io";
 import { takeHomePath } from "@idea-collider/shared/protocol";
@@ -14,6 +15,9 @@ import { Session } from "./session";
 import { attachSockets, createOutbox, type ColliderServer } from "./sockets";
 import { Store } from "./store";
 import { loadChallenges, loadDeck, loadSeedPlayers } from "./wildcards";
+import type { Placer } from "./workspace/placer";
+import { attachWorkspace, type WorkspaceNamespace } from "./workspace/sockets";
+import { Workspace } from "./workspace/workspace";
 
 export interface AppOptions {
   /** 0 picks any free port. */
@@ -24,6 +28,8 @@ export interface AppOptions {
   pitch: PitchWriter | null;
   /** The address phones use to reach this laptop. Defaults to its LAN address. */
   lanHost?: string;
+  /** Places ideas in the workspace, or null for estimated positions. */
+  placer?: Placer | null;
 }
 
 export interface RunningApp {
@@ -31,6 +37,7 @@ export interface RunningApp {
   httpServer: HttpServer;
   io: ColliderServer;
   session: Session;
+  workspace: Workspace;
   port: number;
   /** For example http://192.168.1.20:3000 */
   baseUrl: string;
@@ -74,6 +81,15 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   });
   attachSockets(io, session);
 
+  const workspaceNsp: WorkspaceNamespace = io.of("/workspace");
+  const workspace = new Workspace({
+    placer: opts.placer ?? null,
+    isProfane: createProfanityCheck(),
+    onChange: (state) => workspaceNsp.emit("ws:state", state),
+    file: path.join(opts.dataDir, "workspace.json"),
+  });
+  attachWorkspace(workspaceNsp, workspace);
+
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
   });
@@ -94,5 +110,5 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
       void io.close(() => resolve());
     });
 
-  return { app, httpServer, io, session, port, baseUrl, close };
+  return { app, httpServer, io, session, workspace, port, baseUrl, close };
 }

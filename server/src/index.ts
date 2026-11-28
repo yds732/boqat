@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { createPitchWriterFromEnv } from "./ai";
 import { startApp } from "./app";
+import { createAiPlacerFromEnv } from "./workspace/placer";
 import { createProfanityCheck } from "./profanity";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -27,9 +28,11 @@ const { app, port, baseUrl } = await startApp({
   dataDir: path.join(rootDir, "data"),
   contentDir: path.join(rootDir, "content"),
   pitch: await createPitchWriterFromEnv(createProfanityCheck()),
+  placer: await createAiPlacerFromEnv(),
 });
 
-app.get("/", (_req, res) => res.redirect("/screen.html"));
+app.get("/", (_req, res) => res.redirect("/workspace.html"));
+app.get("/workspace", (_req, res) => res.redirect("/workspace.html"));
 app.get("/screen", (_req, res) => res.redirect("/screen.html"));
 app.get("/phone", (_req, res) => res.redirect("/phone.html"));
 
@@ -58,5 +61,6 @@ if (isProd) {
 }
 
 console.log(`Idea Collider ${isProd ? "(production)" : "(dev)"}`);
+console.log(`  Workspace:  ${baseUrl}/workspace.html`);
 console.log(`  Big screen: http://localhost:${port}/screen.html`);
 console.log(`  Phones:     ${baseUrl}/phone.html`);
