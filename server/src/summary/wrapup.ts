@@ -1,11 +1,11 @@
-// The end of an Idea Space session: which ideas the group kept or dropped,
-// which one is final, and the document written for it. It reads the
+// The end of an Idea Space session: everyone's up and down votes (which
+// decide kept and dropped), the final idea, and the document written for it. It reads the
 // workspace but never changes it.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { WorkspaceState } from "@idea-collider/shared/workspace";
-import type { IdeaMark, WrapUpDoc, WrapUpState, WuAck } from "@idea-collider/shared/summary";
+import { marksFromVotes, type Votes, type WrapUpDoc, type WrapUpState, type WuAck } from "@idea-collider/shared/summary";
 import { templateWriting, type WrapUpWriter } from "./writer";
 
 export interface WrapUpOptions {
@@ -13,21 +13,21 @@ export interface WrapUpOptions {
   workspace: () => WorkspaceState;
   writer: WrapUpWriter | null;
   onChange: (state: WrapUpState) => void;
-  /** Where to save, so a restart keeps the marks and the document. Leave out to keep it in memory. */
+  /** Where to save, so a restart keeps the votes and the document. Leave out to keep it in memory. */
   file?: string;
 }
 
 interface Saved {
   prompt: string;
-  marks: Record<string, IdeaMark>;
+  votes: Votes;
   finalId: string | null;
   doc: WrapUpDoc | null;
 }
 
 export class WrapUp {
-  /** The prompt the marks belong to: a new project starts a fresh wrap-up. */
+  /** The prompt the votes belong to: a new project starts a fresh wrap-up. */
   private prompt = "";
-  private marks: Record<string, IdeaMark> = {};
+  private votes: Votes = {};
   private finalId: string | null = null;
   private doc: WrapUpDoc | null = null;
   private writing: Promise<void> | null = null;
@@ -37,12 +37,14 @@ export class WrapUp {
     this.sync(false);
   }
 
-  mark(ideaId: unknown, mark: unknown): WuAck {
+  vote(ideaId: unknown, voterId: unknown, vote: unknown): WuAck {
     if (!this.has(ideaId)) return { ok: false, error: "That idea no longer exists." };
-    if (mark !== null && mark !== "kept" && mark !== "dropped") return { ok: false, error: "Unknown mark." };
-    if (mark === null) delete this.marks[ideaId];
-    else this.marks[ideaId] = mark;
-    if (mark !== "kept" && this.finalId === ideaId) this.finalId = null;
+    if (typeof voterId !== "string" || !voterId || voterId.length > 64) return { ok: false, error: "Open the Idea Space first." };
+    if (vote !== 1 && vote !== -1 && vote !== 0) return { ok: false, error: "Unknown vote." };
+    const forIdea = (this.votes[ideaId] ??= {});
+    if (vote === 0) delete forIdea[voterId];
+    else forIdea[voterId] = vote;
+    if (Object.keys(forIdea).length === 0) delete this.votes[ideaId];
     this.changed();
     return { ok: true };
   }
@@ -53,7 +55,6 @@ export class WrapUp {
     } else {
       if (!this.has(ideaId)) return { ok: false, error: "That idea no longer exists." };
       this.finalId = ideaId;
-      this.marks[ideaId] = "kept";
     }
     this.changed();
     return { ok: true };
@@ -64,7 +65,8 @@ export class WrapUp {
     if (!this.finalId) return { ok: false, error: "Pick the final idea first." };
     if (this.writing) return { ok: true };
     const ws = this.opts.workspace();
-    const req = { prompt: ws.prompt, axes: ws.axes, ideas: ws.ideas, marks: { ...this.marks }, finalId: this.finalId };
+    const marks = marksFromVotes(this.votes, ws.ideas.map((i) => i.id), this.finalId);
+    const req = { prompt: ws.prompt, axes: ws.axes, ideas: ws.ideas, marks, votes: structuredClone(this.votes), finalId: this.finalId };
     this.writing = (async () => {
       // Yield first, so this.writing is set before the code below clears it.
       await Promise.resolve();
@@ -94,17 +96,17 @@ export class WrapUp {
     return { ok: true };
   }
 
-  /** Call when the workspace changes: drops marks for ideas that are gone. */
+  /** Call when the workspace changes: drops votes for ideas that are gone. */
   sync(emit = true): void {
     const ws = this.opts.workspace();
     if (ws.prompt !== this.prompt) {
       this.prompt = ws.prompt;
-      this.marks = {};
+      this.votes = {};
       this.finalId = null;
       this.doc = null;
     }
     const ids = new Set(ws.ideas.map((i) => i.id));
-    for (const id of Object.keys(this.marks)) if (!ids.has(id)) delete this.marks[id];
+    for (const id of Object.keys(this.votes)) if (!ids.has(id)) delete this.votes[id];
     if (this.finalId && !ids.has(this.finalId)) this.finalId = null;
     if (this.doc && !ids.has(this.doc.finalId)) this.doc = null;
     if (emit) this.changed();
@@ -114,7 +116,7 @@ export class WrapUp {
   state(): WrapUpState {
     return {
       workspace: this.opts.workspace(),
-      marks: { ...this.marks },
+      votes: structuredClone(this.votes),
       finalId: this.finalId,
       writing: this.writing !== null,
       doc: this.doc,
@@ -137,7 +139,7 @@ export class WrapUp {
 
   private save(): void {
     if (!this.opts.file) return;
-    const saved: Saved = { prompt: this.prompt, marks: this.marks, finalId: this.finalId, doc: this.doc };
+    const saved: Saved = { prompt: this.prompt, votes: this.votes, finalId: this.finalId, doc: this.doc };
     try {
       mkdirSync(path.dirname(this.opts.file), { recursive: true });
       const tmp = `${this.opts.file}.tmp`;
@@ -153,7 +155,7 @@ export class WrapUp {
     try {
       const saved = JSON.parse(readFileSync(this.opts.file, "utf8")) as Saved;
       this.prompt = saved.prompt ?? "";
-      this.marks = saved.marks ?? {};
+      this.votes = saved.votes ?? {};
       this.finalId = saved.finalId ?? null;
       this.doc = saved.doc ?? null;
     } catch {

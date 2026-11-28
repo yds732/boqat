@@ -1,5 +1,6 @@
-// The wrap-up page at the end of an Idea Space session: mark each idea as kept
-// or dropped, pick the final idea, and write the master document (summary,
+// The wrap-up page at the end of an Idea Space session: everyone votes each
+// idea up or down (net above 0 = kept, below 0 = dropped), the group picks the
+// final idea, and write the master document (summary,
 // the final idea in full, next steps, kept and dropped ideas). Download it as
 // Markdown, copy it, or print it to PDF.
 
@@ -9,9 +10,14 @@ import type { WsIdea } from "@idea-collider/shared/workspace";
 import {
   iterationsOf,
   lineage,
+  marksFromVotes,
+  tally,
+  topVoted,
   wrapUpMarkdown,
   wrapUpMarkdownPath,
   type IdeaMark,
+  type Vote,
+  type Votes,
   type WrapUpState,
   type WuAck,
   type WuClientEvents,
@@ -20,6 +26,23 @@ import {
 
 // Connects only once the page is listening, so the first state isn't missed.
 const socket: Socket<WuServerEvents, WuClientEvents> = io("/wrapup", { autoConnect: false });
+
+/** The voter id: the person's Idea Space user id, or a random one saved for this browser. */
+function voterId(): string {
+  try {
+    const user = JSON.parse(localStorage.getItem("idea-space-user") ?? "null") as { userId?: string } | null;
+    if (user?.userId) return user.userId;
+    let id = localStorage.getItem("wrapup-voter");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("wrapup-voter", id);
+    }
+    return id;
+  } catch {
+    return (window as { __voter?: string }).__voter ??= Math.random().toString(36).slice(2);
+  }
+}
+const me = voterId();
 
 const plural = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
@@ -46,7 +69,7 @@ export function App() {
   }, []);
 
   const done = (res: WuAck) => setError(res.ok ? "" : res.error);
-  const mark = (ideaId: string, m: IdeaMark | null) => socket.emit("wu:mark", { ideaId, mark: m }, done);
+  const vote = (ideaId: string, v: Vote | 0) => socket.emit("wu:vote", { ideaId, voterId: me, vote: v }, done);
   const pickFinal = (ideaId: string | null) => socket.emit("wu:final", { ideaId }, done);
   const write = () => socket.emit("wu:write", done);
 
@@ -70,10 +93,14 @@ export function App() {
   const final = ws.ideas.find((i) => i.id === state.finalId) ?? null;
   const doc = state.doc && state.doc.finalId === state.finalId ? state.doc : null;
   const stale = state.doc !== null && state.doc.finalId !== state.finalId;
+  const ids = ws.ideas.map((i) => i.id);
+  const marks = marksFromVotes(state.votes, ids, state.finalId);
+  const top = topVoted(state.votes, ids);
   const counts = {
-    kept: ws.ideas.filter((i) => state.marks[i.id] === "kept").length,
-    dropped: ws.ideas.filter((i) => state.marks[i.id] === "dropped").length,
+    kept: ws.ideas.filter((i) => marks[i.id] === "kept").length,
+    dropped: ws.ideas.filter((i) => marks[i.id] === "dropped").length,
   };
+  const voters = new Set(Object.values(state.votes).flatMap((v) => Object.keys(v))).size;
 
   const copy = async () => {
     try {
@@ -94,8 +121,11 @@ export function App() {
           </a>
           <h1>Wrap up</h1>
           <p className="muted small">
-            Keep or drop each idea, then pick the one you're going with. {counts.kept} kept · {counts.dropped} dropped ·{" "}
-            {ws.ideas.length - counts.kept - counts.dropped} to decide
+            Vote each idea up or down. More up than down keeps it, more down drops it. Then pick the one you're going with.
+          </p>
+          <p className="muted small tally-line">
+            {counts.kept} kept · {counts.dropped} dropped · {ws.ideas.length - counts.kept - counts.dropped} tied or unvoted ·{" "}
+            {plural(voters)} voted
           </p>
         </header>
 
@@ -105,9 +135,11 @@ export function App() {
               key={idea.id}
               idea={idea}
               axes={ws.axes}
-              mark={state.marks[idea.id] ?? null}
+              mark={marks[idea.id] ?? null}
+              votes={state.votes}
+              isTop={idea.id === top}
               isFinal={idea.id === state.finalId}
-              onMark={(m) => mark(idea.id, m)}
+              onVote={(v) => vote(idea.id, v)}
               onFinal={() => pickFinal(idea.id === state.finalId ? null : idea.id)}
             />
           ))}
@@ -115,6 +147,11 @@ export function App() {
 
         <footer className="decide-foot">
           {error && <p className="error">{error}</p>}
+          {!final && top && (
+            <button className="ghost wide" onClick={() => pickFinal(top)}>
+              Make the top-voted idea final
+            </button>
+          )}
           <button className="primary wide" disabled={!final || state.writing} onClick={write}>
             {state.writing ? "Writing the document…" : doc ? "Write it again" : "Write the document"}
           </button>
@@ -160,7 +197,7 @@ export function App() {
 
           <section>
             <h2>Final idea</h2>
-            {final ? <FinalIdea idea={final} ideas={ws.ideas} axes={ws.axes} /> : <p className="faint">No final idea picked yet.</p>}
+            {final ? <FinalIdea idea={final} ideas={ws.ideas} axes={ws.axes} votes={state.votes} /> : <p className="faint">No final idea picked yet.</p>}
           </section>
 
           {doc && (
@@ -202,8 +239,8 @@ export function App() {
             </section>
           )}
 
-          <IdeaGroup title="Kept" ideas={ws.ideas.filter((i) => state.marks[i.id] === "kept" && i.id !== state.finalId)} axes={ws.axes} />
-          <IdeaGroup title="Dropped" ideas={ws.ideas.filter((i) => state.marks[i.id] === "dropped")} axes={ws.axes} />
+          <IdeaGroup title="Kept by vote" ideas={ws.ideas.filter((i) => marks[i.id] === "kept" && i.id !== state.finalId)} axes={ws.axes} votes={state.votes} />
+          <IdeaGroup title="Dropped by vote" ideas={ws.ideas.filter((i) => marks[i.id] === "dropped")} axes={ws.axes} votes={state.votes} />
         </article>
       </main>
     </div>
@@ -223,19 +260,33 @@ function Scores({ idea, axes }: { idea: WsIdea; axes: string[] }) {
   );
 }
 
+function VoteCount({ votes, id }: { votes: Votes; id: string }) {
+  const t = tally(votes, id);
+  return (
+    <span className="votecount">
+      ▲ {t.up} ▼ {t.down}
+    </span>
+  );
+}
+
 function DecideCard(props: {
   idea: WsIdea;
   axes: string[];
   mark: IdeaMark | null;
+  votes: Votes;
+  isTop: boolean;
   isFinal: boolean;
-  onMark: (m: IdeaMark | null) => void;
+  onVote: (v: Vote | 0) => void;
   onFinal: () => void;
 }) {
-  const { idea, mark, isFinal } = props;
+  const { idea, mark, isFinal, votes } = props;
+  const mine = votes[idea.id]?.[me] ?? 0;
+  const t = tally(votes, idea.id);
   return (
     <li className={`card ${mark ?? ""} ${isFinal ? "final" : ""}`}>
       <div className="card-title">
         {idea.parentId && <span className="tag">iteration</span>}
+        {props.isTop && <span className="tag tag-top">most votes</span>}
         {idea.title}
       </div>
       {idea.details && <div className="card-body">{idea.details}</div>}
@@ -243,12 +294,23 @@ function DecideCard(props: {
         by {idea.authorName} · <Scores idea={idea} axes={props.axes} />
       </div>
       <div className="card-actions">
-        <button className={`toggle ${mark === "kept" ? "on-keep" : ""}`} onClick={() => props.onMark(mark === "kept" ? null : "kept")}>
-          Keep
+        <button
+          className={`toggle vote ${mine === 1 ? "on-keep" : ""}`}
+          aria-pressed={mine === 1}
+          aria-label="Vote up"
+          onClick={() => props.onVote(mine === 1 ? 0 : 1)}
+        >
+          ▲ {t.up}
         </button>
-        <button className={`toggle ${mark === "dropped" ? "on-drop" : ""}`} onClick={() => props.onMark(mark === "dropped" ? null : "dropped")}>
-          Drop
+        <button
+          className={`toggle vote ${mine === -1 ? "on-drop" : ""}`}
+          aria-pressed={mine === -1}
+          aria-label="Vote down"
+          onClick={() => props.onVote(mine === -1 ? 0 : -1)}
+        >
+          ▼ {t.down}
         </button>
+        <span className={`status ${mark ?? "none"}`}>{isFinal ? "" : mark === "kept" ? "kept" : mark === "dropped" ? "dropped" : t.up + t.down ? "tied" : ""}</span>
         <button className={`toggle final-btn ${isFinal ? "on-final" : ""}`} onClick={props.onFinal}>
           {isFinal ? "★ Final idea" : "Make final"}
         </button>
@@ -257,7 +319,7 @@ function DecideCard(props: {
   );
 }
 
-function FinalIdea({ idea, ideas, axes }: { idea: WsIdea; ideas: WsIdea[]; axes: string[] }) {
+function FinalIdea({ idea, ideas, axes, votes }: { idea: WsIdea; ideas: WsIdea[]; axes: string[]; votes: Votes }) {
   const chain = lineage(ideas, idea.id);
   const its = iterationsOf(ideas, idea.id);
   return (
@@ -270,6 +332,10 @@ function FinalIdea({ idea, ideas, axes }: { idea: WsIdea; ideas: WsIdea[]; axes:
         <dt>Scores</dt>
         <dd>
           <Scores idea={idea} axes={axes} />
+        </dd>
+        <dt>Votes</dt>
+        <dd>
+          <VoteCount votes={votes} id={idea.id} />
         </dd>
         {chain.length > 0 && (
           <>
@@ -288,7 +354,7 @@ function FinalIdea({ idea, ideas, axes }: { idea: WsIdea; ideas: WsIdea[]; axes:
   );
 }
 
-function IdeaGroup({ title, ideas, axes }: { title: string; ideas: WsIdea[]; axes: string[] }) {
+function IdeaGroup({ title, ideas, axes, votes }: { title: string; ideas: WsIdea[]; axes: string[]; votes: Votes }) {
   return (
     <section>
       <h2>
@@ -303,7 +369,7 @@ function IdeaGroup({ title, ideas, axes }: { title: string; ideas: WsIdea[]; axe
               <strong>{i.title}</strong> <span className="faint">({i.authorName})</span>
               {i.details && <span>. {i.details}</span>}
               <div className="small">
-                <Scores idea={i} axes={axes} />
+                <Scores idea={i} axes={axes} /> · <VoteCount votes={votes} id={i.id} />
               </div>
             </li>
           ))}

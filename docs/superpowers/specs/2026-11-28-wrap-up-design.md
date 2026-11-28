@@ -9,10 +9,11 @@
 
 **How it works**
 - The Idea Space footer has a "Wrap up" link to `/wrapup.html`.
-- Anyone on the page can mark each idea Keep or Drop and pick one Final idea (which also keeps it). Everyone sees the same marks live (Socket.IO namespace `/wrapup`).
+- Everyone votes each idea up or down, one vote per person (their Idea Space user id, or a random id saved in the browser). Net votes above 0 = kept, below 0 = dropped, 0 = tied or unvoted. Keane chose votes over manual Keep/Drop. Votes live only in the wrap-up and don't move ideas in the cube.
+- Anyone can pick the Final idea (always counted as kept); a button offers the top-voted idea. Everyone sees the same votes live (Socket.IO namespace `/wrapup`).
 - "Write the document" asks Claude (same model and SDK settings as the rest of the app, effort high, 120 s timeout, no retries) for JSON: a summary, 3-5 questions, 3-5 hints and 4-6 tasks fitted to the kind of challenge. The reply is checked for shape, length and profanity.
 - With no API key, or on any failure or refusal, a template builds the same sections from the data: scores, strongest and weakest priority, lineage, kept and dropped ideas. Nothing breaks without internet.
-- The document: prompt and priorities, summary, final idea in full (details, author, scores, what it grew from, iterations on it), next steps, kept, dropped, not decided, contributors. Download as Markdown (`GET /api/wrapup.md`), copy Markdown, or print to PDF.
+- The document: prompt and priorities, summary, final idea in full (details, author, scores, votes, what it grew from, iterations on it), next steps, kept by vote, dropped by vote, not decided, contributors. Download as Markdown (`GET /api/wrapup.md`), copy Markdown, or print to PDF.
 - Saved to `data/wrapup.json`. A new project (prompt change or reset) starts a fresh wrap-up; marks for deleted ideas are dropped.
 
 **Where it lives** (so it doesn't clash with other areas)

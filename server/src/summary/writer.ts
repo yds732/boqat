@@ -4,7 +4,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { WsIdea } from "@idea-collider/shared/workspace";
-import { iterationsOf, lineage, type IdeaMark, type NextStepTask, type WrapUpWriting } from "@idea-collider/shared/summary";
+import { iterationsOf, lineage, tally, type IdeaMark, type NextStepTask, type Votes, type WrapUpWriting } from "@idea-collider/shared/summary";
 import { DEFAULT_MODEL, hasCredentials, type PitchClient } from "../ai";
 import type { ProfanityCheck } from "../profanity";
 
@@ -12,7 +12,9 @@ export interface WriteRequest {
   prompt: string;
   axes: string[];
   ideas: WsIdea[];
+  /** Kept / dropped as the votes decided them. */
   marks: Record<string, IdeaMark>;
+  votes: Votes;
   finalId: string;
 }
 
@@ -24,7 +26,7 @@ const MAX = { summary: 900, item: 300, taskTitle: 80, list: 6 } as const;
 
 export const SYSTEM_PROMPT = `You write the closing document for a team brainstorm in a tool called Idea Space.
 
-The team set a project prompt and up to three priorities, wrote ideas, built iterations on each other's ideas, and an AI placed every idea on the priorities from -10 to 10 (past 10 means it went further than the first round). At the end they marked ideas as kept or dropped and picked one final idea.
+The team set a project prompt and up to three priorities, wrote ideas, built iterations on each other's ideas, and an AI placed every idea on the priorities from -10 to 10 (past 10 means it went further than the first round). At the end everyone voted each idea up or down (net votes above 0 = kept, below 0 = dropped) and the team picked one final idea.
 
 Write what helps them take the final idea forward this week:
 - summary: 2 to 4 sentences on what the team explored, what the final idea is, and why it stands out on the priorities. Mention ideas it grew from or could borrow from when that helps.
@@ -42,12 +44,15 @@ const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
 const scores = (idea: WsIdea, axes: string[]) =>
   idea.position ? axes.map((a, i) => `${a} ${fmt(idea.position![i])}`).join(", ") : "not placed";
 
-const describe = (idea: WsIdea, axes: string[]) =>
-  `"${idea.title}" by ${idea.authorName}${idea.details ? `: ${idea.details}` : ""} [${scores(idea, axes)}]`;
+const describe = (idea: WsIdea, axes: string[], votes: Votes = {}) => {
+  const t = tally(votes, idea.id);
+  const voted = t.up + t.down > 0 ? `, votes +${t.up} -${t.down}` : "";
+  return `"${idea.title}" by ${idea.authorName}${idea.details ? `: ${idea.details}` : ""} [${scores(idea, axes)}${voted}]`;
+};
 
 export function userMessage(req: WriteRequest): string {
   const final = req.ideas.find((i) => i.id === req.finalId)!;
-  const lines = [`Project prompt: ${req.prompt}`, `Priorities: ${req.axes.join(", ")}`, "", `Final idea: ${describe(final, req.axes)}`];
+  const lines = [`Project prompt: ${req.prompt}`, `Priorities: ${req.axes.join(", ")}`, "", `Final idea: ${describe(final, req.axes, req.votes)}`];
   const chain = lineage(req.ideas, final.id);
   if (chain.length) lines.push(`It grew from: ${chain.map((i) => describe(i, req.axes)).join(" -> ")}`);
   const its = iterationsOf(req.ideas, final.id);
@@ -55,8 +60,8 @@ export function userMessage(req: WriteRequest): string {
   const group = (mark: IdeaMark) => req.ideas.filter((i) => i.id !== final.id && req.marks[i.id] === mark);
   const kept = group("kept");
   const dropped = group("dropped");
-  lines.push("", "Kept ideas:", ...(kept.length ? kept.map((i) => `- ${describe(i, req.axes)}`) : ["- none"]));
-  lines.push("", "Dropped ideas:", ...(dropped.length ? dropped.map((i) => `- ${describe(i, req.axes)}`) : ["- none"]));
+  lines.push("", "Kept ideas:", ...(kept.length ? kept.map((i) => `- ${describe(i, req.axes, req.votes)}`) : ["- none"]));
+  lines.push("", "Dropped ideas:", ...(dropped.length ? dropped.map((i) => `- ${describe(i, req.axes, req.votes)}`) : ["- none"]));
   return lines.join("\n");
 }
 
@@ -154,7 +159,9 @@ export function templateWriting(req: WriteRequest): WrapUpWriting {
   ];
   if (best) summaryParts.push(`It is strongest on ${best.axis} (${fmt(best.score)})${worst ? ` and weakest on ${worst.axis} (${fmt(worst.score)})` : ""}.`);
   if (chain.length) summaryParts.push(`It grew from ${chain.map((i) => i.title).join(", then ")}.`);
-  if (kept.length) summaryParts.push(`${kept.length} other ${kept.length === 1 ? "idea was" : "ideas were"} kept as material to borrow from.`);
+  const t = tally(req.votes, final.id);
+  if (t.up + t.down > 0) summaryParts.push(`It got ${t.up} up ${t.up === 1 ? "vote" : "votes"} and ${t.down} down.`);
+  if (kept.length) summaryParts.push(`${kept.length} other ${kept.length === 1 ? "idea was" : "ideas were"} voted up and kept as material to borrow from.`);
 
   const questions = [
     `Who exactly is ${final.title} for, and what are they doing right before they would use it?`,

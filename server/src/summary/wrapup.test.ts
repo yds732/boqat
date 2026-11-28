@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
+import { marksFromVotes, tally, topVoted, wrapUpMarkdown, type WrapUpState, type WrapUpWriting } from "@idea-collider/shared/summary";
 import type { PitchClient } from "../ai";
 import { Workspace } from "../workspace/workspace";
 import { WrapUp } from "./wrapup";
@@ -31,19 +31,32 @@ const AI_WRITING: WrapUpWriting = {
 };
 
 describe("WrapUp", () => {
-  it("marks ideas and makes the final idea kept", () => {
-    const { wrapUp, ann, bo, add } = setup();
+  it("counts one vote per person, and the votes decide kept and dropped", () => {
+    const { ws, wrapUp, ann, bo, add } = setup();
     const a = add(ann, "Laundry rave");
     const b = add(bo, "Snack swap");
-    expect(wrapUp.mark(b, "dropped").ok).toBe(true);
-    expect(wrapUp.final(a).ok).toBe(true);
-    expect(wrapUp.state().marks).toEqual({ [a]: "kept", [b]: "dropped" });
-    expect(wrapUp.state().finalId).toBe(a);
-    // Dropping the final idea clears it.
-    wrapUp.mark(a, "dropped");
-    expect(wrapUp.state().finalId).toBeNull();
-    expect(wrapUp.mark("nope", "kept").ok).toBe(false);
-    expect(wrapUp.mark(a, "maybe").ok).toBe(false);
+    wrapUp.vote(a, "v1", 1);
+    wrapUp.vote(a, "v1", 1); // the same vote twice still counts once
+    wrapUp.vote(a, "v2", 1);
+    wrapUp.vote(b, "v1", -1);
+    wrapUp.vote(b, "v2", 1);
+    wrapUp.vote(b, "v2", -1); // switching flips it
+    const st = wrapUp.state();
+    expect(tally(st.votes, a)).toEqual({ up: 2, down: 0, net: 2 });
+    expect(tally(st.votes, b)).toEqual({ up: 0, down: 2, net: -2 });
+    const ids = ws.state().ideas.map((i) => i.id);
+    expect(marksFromVotes(st.votes, ids)).toEqual({ [a]: "kept", [b]: "dropped" });
+    expect(topVoted(st.votes, ids)).toBe(a);
+    // Taking a vote back.
+    wrapUp.vote(a, "v1", 0);
+    wrapUp.vote(a, "v2", 0);
+    expect(wrapUp.state().votes[a]).toBeUndefined();
+    // The final idea counts as kept even when it's voted down.
+    wrapUp.final(b);
+    expect(marksFromVotes(wrapUp.state().votes, ids, b)[b]).toBe("kept");
+    expect(wrapUp.vote("nope", "v1", 1).ok).toBe(false);
+    expect(wrapUp.vote(a, "", 1).ok).toBe(false);
+    expect(wrapUp.vote(a, "v1", 2).ok).toBe(false);
   });
 
   it("needs a final idea before writing", () => {
@@ -76,12 +89,13 @@ describe("WrapUp", () => {
     expect(wrapUp.state().doc?.by).toBe("template");
   });
 
-  it("forgets marks for removed ideas and starts fresh on a new project", () => {
+  it("forgets votes for removed ideas and starts fresh on a new project", () => {
     const { ws, wrapUp, ann, add } = setup();
     const a = add(ann, "Laundry rave");
+    wrapUp.vote(a, "v1", 1);
     wrapUp.final(a);
     ws.reset();
-    expect(wrapUp.state().marks).toEqual({});
+    expect(wrapUp.state().votes).toEqual({});
     expect(wrapUp.state().finalId).toBeNull();
   });
 });
@@ -94,15 +108,17 @@ describe("the document", () => {
     const c = ws.iterate(bo, a, "Laundry rave with snacks", "Bring the snack swap.");
     if (!c.ok || !c.id) throw new Error("iterate failed");
     wrapUp.final(c.id);
-    wrapUp.mark(b, "dropped");
+    wrapUp.vote(b, "v1", -1);
+    wrapUp.vote(c.id, "v1", 1);
     wrapUp.write();
     await wrapUp.settled();
     const md = wrapUpMarkdown(wrapUp.state(), Date.UTC(2026, 10, 28));
     expect(md).toContain("# Make Week 5 less miserable");
     expect(md).toContain("### Laundry rave with snacks");
     expect(md).toContain("**Grew from:** Laundry rave (Ann)");
-    expect(md).toContain("## Kept (0)");
-    expect(md).toContain("## Dropped (1)");
+    expect(md).toContain("- **Votes:** ▲ 1 ▼ 0");
+    expect(md).toContain("## Kept by vote (0)");
+    expect(md).toContain("## Dropped by vote (1)");
     expect(md).toContain("- [ ] **Book a room**: Ask the porters for the bar.");
     expect(md).toContain("## Not decided (1)");
     expect(md).toContain("written by Claude");
@@ -113,7 +129,7 @@ describe("writer", () => {
   const req = () => {
     const { ws, ann, add } = setup();
     const a = add(ann, "Laundry rave", "Dance while it spins.");
-    return { prompt: "Make Week 5 less miserable", axes: ["Cost", "Fun"], ideas: ws.state().ideas, marks: {}, finalId: a };
+    return { prompt: "Make Week 5 less miserable", axes: ["Cost", "Fun"], ideas: ws.state().ideas, marks: {}, votes: { [a]: { v1: 1 as const } }, finalId: a };
   };
 
   it("builds a template that mentions the final idea", () => {

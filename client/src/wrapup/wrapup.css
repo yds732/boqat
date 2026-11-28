@@ -72,6 +72,14 @@ button { font: inherit; color: inherit; }
 .toggle { background: none; border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: var(--muted); }
 .toggle:hover { border-color: var(--muted); color: var(--text); }
 .final-btn { margin-left: auto; }
+.vote { min-width: 52px; font-family: var(--mono); }
+.status { align-self: center; font-size: 11px; color: var(--faint); }
+.status.kept { color: var(--keep); }
+.status.dropped { color: var(--drop); }
+.tag-top { color: var(--gold); }
+.tally-line { margin-top: 6px !important; }
+.ghost.wide { width: 100%; padding: 9px 12px; }
+.votecount { font-family: var(--mono); }
 .on-keep { color: var(--bg); background: var(--keep); border-color: var(--keep); }
 .on-drop { color: var(--bg); background: var(--drop); border-color: var(--drop); }
 .on-final { color: var(--bg); background: var(--gold); border-color: var(--gold); }

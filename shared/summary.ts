@@ -1,11 +1,15 @@
-// The contract for the wrap-up: the end of an Idea Space session. The group
-// marks ideas as kept or dropped, picks one final idea, and gets a master
-// document: a summary, the final idea in full, and next steps for it.
+// The contract for the wrap-up: the end of an Idea Space session. Everyone
+// votes each idea up or down (net above 0 = kept, below 0 = dropped), the group
+// picks one final idea, and gets a master document: a summary, the final idea
+// in full, and next steps for it.
 // Socket.IO namespace: /wrapup. The document as Markdown: GET /api/wrapup.md
 
 import type { WorkspaceState, WsIdea } from "./workspace";
 
 export type IdeaMark = "kept" | "dropped";
+export type Vote = 1 | -1;
+/** Votes per idea: voter id → +1 or -1. */
+export type Votes = Record<string, Record<string, Vote>>;
 
 export interface NextStepTask {
   title: string;
@@ -35,8 +39,7 @@ export interface WrapUpDoc {
 
 export interface WrapUpState {
   workspace: WorkspaceState;
-  /** Ideas without an entry are still undecided. */
-  marks: Record<string, IdeaMark>;
+  votes: Votes;
   finalId: string | null;
   /** True while the document is being written. */
   writing: boolean;
@@ -47,9 +50,9 @@ export interface WrapUpState {
 export type WuAck = { ok: true } | { ok: false; error: string };
 
 export interface WuClientEvents {
-  /** Marks an idea as kept or dropped; null makes it undecided again. */
-  "wu:mark": (payload: { ideaId: string; mark: IdeaMark | null }, ack: (res: WuAck) => void) => void;
-  /** Picks the final idea (which also keeps it), or null to clear it. */
+  /** Votes an idea up (1) or down (-1); 0 takes the vote back. voterId is the person's Idea Space user id. */
+  "wu:vote": (payload: { ideaId: string; voterId: string; vote: Vote | 0 }, ack: (res: WuAck) => void) => void;
+  /** Picks the final idea, or null to clear it. */
   "wu:final": (payload: { ideaId: string | null }, ack: (res: WuAck) => void) => void;
   /** Writes the document for the final idea. Falls back to the template without AI. */
   "wu:write": (ack: (res: WuAck) => void) => void;
@@ -62,6 +65,42 @@ export interface WuServerEvents {
 export const wrapUpMarkdownPath = "/api/wrapup.md";
 
 // ---------- Helpers both sides use ----------
+
+export interface Tally {
+  up: number;
+  down: number;
+  net: number;
+}
+
+export function tally(votes: Votes, ideaId: string): Tally {
+  const values = Object.values(votes[ideaId] ?? {});
+  const up = values.filter((v) => v === 1).length;
+  const down = values.length - up;
+  return { up, down, net: up - down };
+}
+
+/** Net votes above 0 = kept, below 0 = dropped, no entry = undecided. The final idea is always kept. */
+export function marksFromVotes(votes: Votes, ideaIds: string[], finalId: string | null = null): Record<string, IdeaMark> {
+  const marks: Record<string, IdeaMark> = {};
+  for (const id of ideaIds) {
+    const { net } = tally(votes, id);
+    if (net > 0) marks[id] = "kept";
+    else if (net < 0) marks[id] = "dropped";
+  }
+  if (finalId && ideaIds.includes(finalId)) marks[finalId] = "kept";
+  return marks;
+}
+
+/** The idea with the highest net votes (most up votes breaks ties), or null if none is above 0. */
+export function topVoted(votes: Votes, ideaIds: string[]): string | null {
+  let best: { id: string; t: Tally } | null = null;
+  for (const id of ideaIds) {
+    const t = tally(votes, id);
+    if (t.net <= 0) continue;
+    if (!best || t.net > best.t.net || (t.net === best.t.net && t.up > best.t.up)) best = { id, t };
+  }
+  return best?.id ?? null;
+}
 
 /** The ideas this one grew from, oldest first. */
 export function lineage(ideas: WsIdea[], id: string): WsIdea[] {
@@ -86,14 +125,18 @@ const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
 const scoreLine = (idea: WsIdea, axes: string[]): string =>
   idea.position ? axes.map((a, i) => `${a} ${fmt(idea.position![i])}`).join(" · ") : "not placed yet";
 
-const ideaBullet = (idea: WsIdea, axes: string[]): string => {
+const voteLine = (t: Tally) => `▲ ${t.up} ▼ ${t.down}`;
+
+const ideaBullet = (idea: WsIdea, axes: string[], votes: Votes): string => {
   const details = idea.details ? ` ${idea.details}` : "";
-  return `- **${idea.title}** (${idea.authorName}).${details} _${scoreLine(idea, axes)}_`;
+  return `- **${idea.title}** (${idea.authorName}).${details} _${scoreLine(idea, axes)} · ${voteLine(tally(votes, idea.id))}_`;
 };
 
 /** The master document as Markdown. */
 export function wrapUpMarkdown(state: WrapUpState, now = Date.now()): string {
-  const { workspace: ws, marks } = state;
+  const { workspace: ws, votes } = state;
+  const marks = marksFromVotes(votes, ws.ideas.map((i) => i.id), state.finalId);
+  const bullet = (i: WsIdea) => ideaBullet(i, ws.axes, votes);
   const final = ws.ideas.find((i) => i.id === state.finalId) ?? null;
   const kept = ws.ideas.filter((i) => marks[i.id] === "kept" && i.id !== state.finalId);
   const dropped = ws.ideas.filter((i) => marks[i.id] === "dropped");
@@ -113,6 +156,7 @@ export function wrapUpMarkdown(state: WrapUpState, now = Date.now()): string {
     out.push(`### ${final.title}`, "", final.details || "_No details written._", "");
     out.push(`- **By:** ${final.authorName}`);
     out.push(`- **Scores:** ${scoreLine(final, ws.axes)}`);
+    out.push(`- **Votes:** ${voteLine(tally(votes, final.id))}`);
     const chain = lineage(ws.ideas, final.id);
     if (chain.length) out.push(`- **Grew from:** ${chain.map((i) => `${i.title} (${i.authorName})`).join(" → ")}`);
     const its = iterationsOf(ws.ideas, final.id);
@@ -131,9 +175,9 @@ export function wrapUpMarkdown(state: WrapUpState, now = Date.now()): string {
     }
   }
 
-  out.push(`## Kept (${kept.length})`, "", ...(kept.length ? kept.map((i) => ideaBullet(i, ws.axes)) : ["_None._"]), "");
-  out.push(`## Dropped (${dropped.length})`, "", ...(dropped.length ? dropped.map((i) => ideaBullet(i, ws.axes)) : ["_None._"]), "");
-  if (undecided.length) out.push(`## Not decided (${undecided.length})`, "", ...undecided.map((i) => ideaBullet(i, ws.axes)), "");
+  out.push(`## Kept by vote (${kept.length})`, "", ...(kept.length ? kept.map(bullet) : ["_None._"]), "");
+  out.push(`## Dropped by vote (${dropped.length})`, "", ...(dropped.length ? dropped.map(bullet) : ["_None._"]), "");
+  if (undecided.length) out.push(`## Not decided (${undecided.length})`, "", ...undecided.map(bullet), "");
   if (people.length) out.push("## Contributors", "", people.join(", "), "");
   if (doc) out.push(`---`, "", doc.by === "ai" ? "_Summary and next steps written by Claude._" : "_Summary and next steps from a template (no AI was available)._", "");
   return out.join("\n");

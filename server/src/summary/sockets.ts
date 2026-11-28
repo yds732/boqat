@@ -13,7 +13,7 @@ export function attachWrapUp(nsp: WrapUpNamespace, app: Express, wrapUp: WrapUp)
     const reply = (ack: unknown, value: unknown) => {
       if (typeof ack === "function") ack(value);
     };
-    socket.on("wu:mark", (payload, ack) => reply(ack, wrapUp.mark(payload?.ideaId, payload?.mark)));
+    socket.on("wu:vote", (payload, ack) => reply(ack, wrapUp.vote(payload?.ideaId, payload?.voterId, payload?.vote)));
     socket.on("wu:final", (payload, ack) => reply(ack, wrapUp.final(payload?.ideaId ?? null)));
     socket.on("wu:write", (ack) => reply(ack, wrapUp.write()));
   });
