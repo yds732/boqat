@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TITLE_RADIUS, labelAlpha, shortTitle } from "./labels";
+import { TITLE_RADIUS, labelAlpha, shortTitle, titleBudget } from "./labels";
 
 describe("labelAlpha", () => {
   const point = { x: 100, y: 100 };
@@ -32,5 +32,13 @@ describe("shortTitle", () => {
     const long = shortTitle("A very long idea title that goes on and on");
     expect(long.length).toBe(28);
     expect(long.endsWith("…")).toBe(true);
+  });
+});
+
+describe("titleBudget", () => {
+  it("shows about one title per 200 x 200 px, and never fewer than 5", () => {
+    expect(titleBudget(800, 600)).toBe(12);
+    expect(titleBudget(1600, 1000)).toBe(40);
+    expect(titleBudget(300, 200)).toBe(5);
   });
 });

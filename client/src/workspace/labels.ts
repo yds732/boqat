@@ -1,6 +1,5 @@
-// Idea titles on the canvas. "See all" shows every title; "See less" shows only
-// the titles near the mouse, so a crowded space stays readable. Each title sits
-// in a faint box that hides the lines behind it.
+// Idea titles on the canvas. "See all" shows every title that has room; "See less"
+// shows only the titles near the mouse, so a crowded space stays readable.
 
 export type TitleMode = "less" | "all";
 
@@ -32,8 +31,11 @@ export function shortTitle(title: string): string {
   return title.length > MAX_CHARS ? `${title.slice(0, MAX_CHARS - 1)}…` : title;
 }
 
-/** Draws `text` at (x, y) (left, baseline) inside a faint rounded box. Set the font first. */
-export function drawBoxedLabel(
+/**
+ * Draws `text` at (x, y) (left, baseline), with no box: a thin outline in the
+ * background colour keeps it readable where it crosses lines. Set the font first.
+ */
+export function drawLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -42,21 +44,21 @@ export function drawBoxedLabel(
   alpha: number,
   theme: "light" | "dark" = "dark",
 ) {
-  const padX = 5;
-  const width = ctx.measureText(text).width + padX * 2;
-  const height = 18;
-  const left = x - padX;
-  const top = y - 13;
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(left, top, width, height, 5);
-  ctx.fillStyle = theme === "light" ? `rgba(255, 255, 255, ${0.82 * alpha})` : `rgba(14, 17, 22, ${0.72 * alpha})`;
-  ctx.fill();
-  ctx.strokeStyle = theme === "light" ? `rgba(96, 106, 122, ${0.28 * alpha})` : `rgba(148, 160, 178, ${0.22 * alpha})`;
-  ctx.lineWidth = 1;
-  ctx.stroke();
   ctx.textAlign = "left";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = theme === "light" ? `rgba(255, 255, 255, ${0.9 * alpha})` : `rgba(10, 12, 15, ${0.9 * alpha})`;
+  ctx.strokeText(text, x, y);
   ctx.fillStyle = `rgba(${textRgb}, ${alpha})`;
   ctx.fillText(text, x, y);
   ctx.restore();
+}
+
+/**
+ * How many titles (beyond the selected or hovered ones) a canvas of this size shows
+ * at once: roughly one per 200 x 200 px, and never fewer than 5.
+ */
+export function titleBudget(width: number, height: number): number {
+  return Math.max(5, Math.floor((width * height) / 40000));
 }

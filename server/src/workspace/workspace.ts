@@ -56,6 +56,19 @@ interface Saved {
 const clean = (text: unknown, max: number): string =>
   typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max + 1) : "";
 
+/** Like clean, but keeps line breaks (for Markdown): trims each line's end and collapses runs of blank lines. */
+const cleanText = (text: unknown, max: number): string =>
+  typeof text === "string"
+    ? text
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+$/, ""))
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+        .slice(0, max + 1)
+    : "";
+
 /** A stable pseudo-random number in -1..1 from a string. */
 function hashUnit(text: string): number {
   let h = 2166136261;
@@ -179,6 +192,8 @@ export class Workspace {
     if (!idea) return { ok: false, error: "That idea no longer exists." };
     const checked = this.checkText(rawTitle, rawDetails);
     if (!checked.ok) return checked.ack;
+    // Saving without a change (the idea page does) mustn't send the idea to be placed again.
+    if (checked.title === idea.title && checked.details === idea.details) return { ok: true, id: idea.id };
     idea.title = checked.title;
     idea.details = checked.details;
     if (!idea.blend) {
@@ -189,6 +204,23 @@ export class Workspace {
     this.changed();
     this.schedule();
     this.refreshReadmes(idea.id);
+    return { ok: true, id: idea.id };
+  }
+
+  /** Sets an idea's pros and cons (Markdown). Anyone can. They don't move the idea. */
+  notes(ideaId: unknown, rawPros: unknown, rawCons: unknown): WsAck {
+    const idea = this.ideas.find((i) => i.id === ideaId);
+    if (!idea) return { ok: false, error: "That idea no longer exists." };
+    const pros = cleanText(rawPros, LIMITS.notes);
+    const cons = cleanText(rawCons, LIMITS.notes);
+    if (pros.length > LIMITS.notes || cons.length > LIMITS.notes) {
+      return { ok: false, error: `Keep the pros and the cons to ${LIMITS.notes} characters each.` };
+    }
+    if (this.opts.isProfane(pros) || this.opts.isProfane(cons)) return { ok: false, error: "Let's keep it friendly. Try different words." };
+    if (pros === (idea.pros ?? "") && cons === (idea.cons ?? "")) return { ok: true, id: idea.id };
+    idea.pros = pros;
+    idea.cons = cons;
+    this.changed();
     return { ok: true, id: idea.id };
   }
 
@@ -425,7 +457,7 @@ export class Workspace {
     rawDetails: unknown,
   ): { ok: true; title: string; details: string } | { ok: false; ack: WsAck } {
     const title = clean(rawTitle, LIMITS.title);
-    const details = clean(rawDetails, LIMITS.details);
+    const details = cleanText(rawDetails, LIMITS.details);
     if (!title) return { ok: false, ack: { ok: false, error: "Give the idea a title." } };
     if (title.length > LIMITS.title) return { ok: false, ack: { ok: false, error: `Keep the title to ${LIMITS.title} characters.` } };
     if (details.length > LIMITS.details) {

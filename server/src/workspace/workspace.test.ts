@@ -204,6 +204,41 @@ describe("Workspace", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("keeps line breaks in details and notes, for Markdown", async () => {
+    const { ws, ann } = setup(null);
+    ws.setup("p", ["Cost"]);
+    expect(ws.add(ann, "A", "First line  \r\n- point one\n- point two\n\n\n\nLast").ok).toBe(true);
+    expect(byTitle(ws, "A").details).toBe("First line\n- point one\n- point two\n\nLast");
+  });
+
+  it("lets anyone set pros and cons, without moving the idea", async () => {
+    const { ws, ann, bo } = setup(null);
+    ws.setup("p", ["Cost"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const a = byTitle(ws, "A");
+    const before = a.position;
+    expect(ws.notes(a.id, "- **Cheap**\n- Quick", "- Loud").ok).toBe(true);
+    await ws.settled();
+    expect(byTitle(ws, "A")).toMatchObject({ pros: "- **Cheap**\n- Quick", cons: "- Loud", position: before });
+    expect(ws.notes(a.id, "x".repeat(6001), "").ok).toBe(false);
+    expect(ws.notes(a.id, "a rude point", "").ok).toBe(false);
+    expect(ws.notes("missing", "", "").ok).toBe(false);
+    void bo;
+  });
+
+  it("doesn't place an idea again when its title and details are saved unchanged", async () => {
+    const { placer, calls } = fakePlacer({ A: [0, 0, 0], B: [10, 10, 10], C: [5, 5, 5] });
+    const { ws, ann } = setup(placer);
+    ws.setup("p", ["Cost", "Fun", "Effort"]);
+    for (const t of ["A", "B", "C"]) ws.add(ann, t, "");
+    await ws.settled();
+    const before = calls.length;
+    expect(ws.edit(ann, byTitle(ws, "A").id, "A", "").ok).toBe(true);
+    await ws.settled();
+    expect(calls.length).toBe(before);
+  });
+
   it("can't move an idea before it has been placed", () => {
     const { ws, ann } = setup(null);
     ws.setup("p", ["Cost"]);

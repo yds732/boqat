@@ -260,6 +260,15 @@ export function Markdown({ text }: { text: string }) {
       out.push(<ul key={key++}>{nest(items, 0, 0).nodes}</ul>);
       continue;
     }
+    if (/^\s*\d+[.)] /.test(line)) {
+      const items: ReactNode[] = [];
+      while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) {
+        items.push(<li key={i}>{inline(lines[i].replace(/^\s*\d+[.)] /, ""))}</li>);
+        i++;
+      }
+      out.push(<ol key={key++}>{items}</ol>);
+      continue;
+    }
     if (line.trim() === "") {
       i++;
       continue;
@@ -308,7 +317,7 @@ function splitRow(line: string): string[] {
   return cells;
 }
 
-/** **bold**, *italic* and `code`, with backslash escapes. */
+/** **bold**, *italic*, `code` and [links](https://…), with backslash escapes. */
 function inline(text: string): ReactNode {
   const parts: ReactNode[] = [];
   let buf = "";
@@ -321,6 +330,16 @@ function inline(text: string): ReactNode {
     const c = text[i];
     if (c === "\\" && i + 1 < text.length) {
       buf += text[++i];
+    } else if (c === "[" && /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/.test(text.slice(i))) {
+      // Only http(s) links, opened in a new tab.
+      const m = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/.exec(text.slice(i))!;
+      flush();
+      parts.push(
+        <a key={key++} href={m[2]} target="_blank" rel="noopener noreferrer">
+          {inline(m[1])}
+        </a>,
+      );
+      i += m[0].length - 1;
     } else if (text.startsWith("**", i)) {
       const end = findClose(text, "**", i + 2);
       if (end < 0) {

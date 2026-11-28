@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
-import { drawBoxedLabel, labelAlpha, shortTitle, type TitleMode } from "./labels";
+import { drawLabel, labelAlpha, shortTitle, titleBudget, type TitleMode } from "./labels";
 import type { Theme } from "./settings";
 
 export type ViewMode = "3d" | "2d";
@@ -481,60 +481,85 @@ export function Space({ axes, ideas, mode, titles, theme, selectedIds, focus, tr
         }
 
         // See less shows only the titles near the mouse (plus pinned ones); See all shows every title.
-        const show = labelAlpha(titles, p, v.mouse, active || trayIndex >= 0 || v.grab?.id === idea.id);
-        if (show > 0) {
+        const pinned = active || trayIndex >= 0 || v.grab?.id === idea.id;
+        const show = labelAlpha(titles, p, v.mouse, pinned);
+        // Titles of ideas far at the back, or greyed out by a selection, stay hidden unless pinned.
+        const visible = pinned || (lit(idea.id) === 1 && fade(p.depth) >= 0.5);
+        if (show > 0 && visible) {
           labels.push({
             text: shortTitle(`${idea.final ? "★ " : ""}${idea.title}`),
             x: p.x,
             y: p.y,
             r: radius + (idea.final ? 8 : 0),
             alpha: (active ? 1 : 0.86) * alpha * grow * show,
-            active: active || v.grab?.id === idea.id,
+            active: pinned,
             depth: p.depth,
           });
         }
       }
 
-      // Labels: the selected or hovered ones first, then nearest first. Each tries to
-      // the right of its dot, then left, above and below; if all of those would cover
-      // a title (or axis name) already drawn, it's greyed right down instead, so the
-      // front stays readable.
-      // After the selected or hovered ones, bigger dots claim their spot before smaller ones.
+      // Every dot is somewhere a title mustn't cover (apart from its own).
+      const dots: Array<Box & { x0: number; y0: number }> = [...v.projected.values()].map((d) => ({
+        x: d.x - d.r - 2,
+        y: d.y - d.r - 2,
+        w: 2 * d.r + 4,
+        h: 2 * d.r + 4,
+        x0: d.x,
+        y0: d.y,
+      }));
+
+      // Labels: the selected or hovered ones first, then bigger dots, then nearer ones. Each
+      // tries the right of its dot, then left, above and below. If all of those would touch
+      // a title, an axis name or another dot, it isn't drawn, and only so many show at once,
+      // so the screen stays uncluttered.
       labels.sort((a, b) => (a.active !== b.active ? (a.active ? -1 : 1) : b.r !== a.r ? b.r - a.r : b.depth - a.depth));
-      // drawBoxedLabel pads the text by 5px each side and draws its box from 13px above the baseline.
-      const PAD = 5;
-      const BOX_H = 18;
+      let budget = titleBudget(width, height);
+      // Room kept around each title, so neighbours don't touch.
+      const PAD = 3;
+      const BOX_H = 16;
       const GAP = 4;
+      const inflate = (b: Box): Box => ({ x: b.x - PAD, y: b.y - PAD, w: b.w + 2 * PAD, h: b.h + 2 * PAD });
       // One priority: every point sits on one line, so titles slant at 45 degrees, up and to
       // the right, or down and to the right when that side is taken.
       const slantedUp: number[] = [];
       const slantedDown: number[] = [];
       for (const l of oneAxis ? labels : []) {
+        if (!l.active && budget <= 0) continue;
         ctx.font = `${l.active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
         const clear = (xs: number[]) => !xs.some((x) => Math.abs(x - l.x) < SLANT_SPACING);
         const up = clear(slantedUp);
         const down = !up && clear(slantedDown);
+        if (!up && !down && !l.active) continue;
         if (up) slantedUp.push(l.x);
         if (down) slantedDown.push(l.x);
+        if (!l.active) budget--;
         ctx.save();
         ctx.translate(l.x, l.y);
         ctx.rotate(((down ? 1 : -1) * Math.PI) / 4);
-        drawBoxedLabel(ctx, l.text, l.r + GAP + PAD, 4, up || down ? COLORS.text : COLORS.muted, up || down ? l.alpha : 0.22 * l.alpha, theme);
+        drawLabel(ctx, l.text, l.r + GAP, 4, COLORS.text, l.alpha, theme);
         ctx.restore();
       }
       for (const l of oneAxis ? [] : labels) {
+        if (!l.active && budget <= 0) continue;
         ctx.font = `${l.active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
-        const w = ctx.measureText(l.text).width + PAD * 2;
+        const w = ctx.measureText(l.text).width;
         const spots: Box[] = [
           { x: l.x + l.r + GAP, y: l.y - BOX_H / 2, w, h: BOX_H },
           { x: l.x - l.r - GAP - w, y: l.y - BOX_H / 2, w, h: BOX_H },
           { x: l.x - w / 2, y: l.y - l.r - GAP - BOX_H, w, h: BOX_H },
           { x: l.x - w / 2, y: l.y + l.r + GAP, w, h: BOX_H },
         ];
-        const free = spots.find((b) => b.x >= 0 && b.x + b.w <= width && !taken.some((t) => overlaps(t, b)));
-        const at = free ?? spots[0];
-        if (free) taken.push(free);
-        drawBoxedLabel(ctx, l.text, at.x + PAD, at.y + 13, free ? COLORS.text : COLORS.muted, free ? l.alpha : 0.22 * l.alpha, theme);
+        const fits = (b: Box) =>
+          b.x >= 0 &&
+          b.x + b.w <= width &&
+          !taken.some((t) => overlaps(t, inflate(b))) &&
+          !dots.some((d) => !(d.x0 === l.x && d.y0 === l.y) && overlaps(d, b));
+        // A pinned title always shows, in its first free spot or (if none) to the right.
+        const at = spots.find(fits) ?? (l.active ? spots[0] : null);
+        if (!at) continue;
+        taken.push(at);
+        if (!l.active) budget--;
+        drawLabel(ctx, l.text, at.x, at.y + 12, COLORS.text, l.alpha, theme);
       }
 
       if (ghost) {

@@ -32,6 +32,9 @@ export function attachWorkspace(nsp: WorkspaceNamespace, workspace: Workspace): 
     socket.on("ws:edit", (payload, ack) => {
       reply(ack, userId ? workspace.edit(userId, payload?.ideaId, payload?.title, payload?.details) : notJoined);
     });
+    socket.on("ws:notes", (payload, ack) => {
+      reply(ack, userId ? workspace.notes(payload?.ideaId, payload?.pros, payload?.cons) : notJoined);
+    });
     socket.on("ws:move", (payload, ack) => {
       reply(ack, userId ? workspace.move(userId, payload?.ideaId, payload?.position) : notJoined);
     });

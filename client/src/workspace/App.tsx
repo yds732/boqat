@@ -3,7 +3,7 @@
 // and build a new iteration on one or several ideas at once. Links are arrows from
 // an idea to the one it inspired.
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   AXIS_RANGE,
@@ -21,6 +21,8 @@ import { Space, type ViewMode } from "./Space";
 import { SettingsMenu, useSettings } from "./settings";
 import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
+import { IdeaPage } from "./IdeaPage";
+import { Markdown } from "./Blend";
 
 // Connects only once the page is listening (see App), so the state the server
 // sends straight after connecting can't arrive before anyone hears it.
@@ -45,6 +47,96 @@ function saveUser(user: { userId: string; name: string }) {
   }
 }
 
+/** Saves an idea's title and details (anyone can). Changing either places the idea again. */
+function saveText(ideaId: string, title: string, details: string): Promise<WsAck> {
+  return new Promise((done) => socket.emit("ws:edit", { ideaId, title, details }, done));
+}
+
+/**
+ * Shows `children`; double-click or right-click them to edit `value` in place. A title is a
+ * single line (Enter saves); details are several (Cmd/Ctrl+Enter saves). Clicking away
+ * saves too, and Esc cancels.
+ */
+function InlineText({
+  value,
+  max,
+  label,
+  multiline = false,
+  onSave,
+  children,
+}: {
+  value: string;
+  max: number;
+  label: string;
+  multiline?: boolean;
+  onSave: (value: string) => void;
+  children: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  /** Set once saved or cancelled, so the blur that follows doesn't save again. */
+  const closed = useRef(false);
+
+  const start = () => {
+    closed.current = false;
+    setDraft(value);
+    setEditing(true);
+  };
+  const finish = (keep: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    setEditing(false);
+    if (keep && draft !== value) onSave(draft);
+  };
+
+  if (!editing) {
+    return (
+      <div
+        className="inline-edit"
+        title={`Double-click or right-click to change the ${label.toLowerCase()}`}
+        onDoubleClick={start}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+  const common = {
+    autoFocus: true,
+    value: draft,
+    maxLength: max,
+    "aria-label": label,
+    onBlur: () => finish(true),
+  };
+  return multiline ? (
+    <div className="inline-edit-box">
+      <textarea
+        {...common}
+        rows={Math.min(12, Math.max(3, draft.split("\n").length + 1))}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) finish(true);
+          if (e.key === "Escape") finish(false);
+        }}
+      />
+      <span className="hint">Markdown works here. ⌘/Ctrl+Enter or click away to save · Esc to cancel</span>
+    </div>
+  ) : (
+    <input
+      {...common}
+      className="inline-title"
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(true);
+        if (e.key === "Escape") finish(false);
+      }}
+    />
+  );
+}
+
 const fmt = (n: number) => (Math.abs(n) < 0.05 ? "0" : n.toFixed(1));
 
 export function App() {
@@ -61,6 +153,8 @@ export function App() {
   /** Blend weights (1..100) for selected ideas, kept while they stay selected. */
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [readmeId, setReadmeId] = useState<string | null>(null);
+  /** The idea open on the full idea page, over the point space. */
+  const [pageId, setPageId] = useState<string | null>(null);
 
   useEffect(() => {
     const join = (name: string, userId?: string) =>
@@ -101,6 +195,7 @@ export function App() {
   const focusIdea = focusId ? ideas.find((i) => i.id === focusId) ?? null : null;
   const focus = useMemo(() => (focusIdea ? inspirationsOf(focusIdea.id, ideas) : null), [focusIdea, ideas]);
   const readmeIdea = readmeId ? ideas.find((i) => i.id === readmeId && i.final) ?? null : null;
+  const pageIdea = pageId ? ideas.find((i) => i.id === pageId) ?? null : null;
   // Two to four selected ideas can be blended: they become the tray, weighted.
   const tray = selectedMany.length >= BLEND.min ? selectedMany.map((i) => ({ id: i.id, weight: weights[i.id] ?? DEFAULT_WEIGHT })) : [];
 
@@ -156,6 +251,7 @@ export function App() {
             onClose={() => select(null)}
             onSelect={(id) => select(id)}
             onReadme={() => setReadmeId(selected.id)}
+            onOpenPage={() => setPageId(selected.id)}
           />
         )}
 
@@ -295,6 +391,15 @@ export function App() {
             <Coordinates idea={hovered} axes={state.axes} />
             <div className="hovercard-meta">by {hovered.authorName}</div>
           </div>
+        )}
+        {pageIdea && (
+          <IdeaPage
+            key={pageIdea.id}
+            idea={pageIdea}
+            onClose={() => setPageId(null)}
+            onSaveText={(title, details) => saveText(pageIdea.id, title, details)}
+            onSaveNotes={(pros, cons) => new Promise((done) => socket.emit("ws:notes", { ideaId: pageIdea.id, pros, cons }, done))}
+          />
         )}
       </main>
       {readmeIdea && <ReadmeModal idea={readmeIdea} onClose={() => setReadmeId(null)} />}
@@ -511,6 +616,7 @@ function SelectedSection({
   onClose,
   onSelect,
   onReadme,
+  onOpenPage,
 }: {
   idea: WsIdea;
   axes: string[];
@@ -521,8 +627,15 @@ function SelectedSection({
   onClose: () => void;
   onSelect: (id: string) => void;
   onReadme: () => void;
+  /** Opens the full idea page (title, details, pros and cons). */
+  onOpenPage: () => void;
 }) {
-  const [action, setAction] = useState<"none" | "edit" | "iterate" | "links">("none");
+  const [action, setAction] = useState<"none" | "iterate" | "links">("none");
+  const [textError, setTextError] = useState("");
+  const saveTitle = (title: string) =>
+    void saveText(idea.id, title, idea.details).then((res) => setTextError(res.ok ? "" : res.error));
+  const saveDetails = (details: string) =>
+    void saveText(idea.id, idea.title, details).then((res) => setTextError(res.ok ? "" : res.error));
   const inspiredBy = idea.parentIds.map((id) => ideas.find((i) => i.id === id)).filter((i): i is WsIdea => i !== undefined);
   const inspires = ideas.filter((i) => i.parentIds.includes(idea.id));
   const setFinal = (final: boolean) => {
@@ -539,15 +652,26 @@ function SelectedSection({
           Close
         </button>
       </div>
-      <div className="selected-title">
-        {idea.final && <span className="final-badge">★ Final</span>}
-        {idea.title}
-      </div>
+      <InlineText value={idea.title} max={LIMITS.title} label="Title" onSave={saveTitle}>
+        <div className="selected-title">
+          {idea.final && <span className="final-badge">★ Final</span>}
+          {idea.title}
+        </div>
+      </InlineText>
       <div className="selected-meta">
         by {idea.authorName}
         {mine && " (you)"} · {placementLabel(idea)}
       </div>
-      {idea.details && <p className="selected-body">{idea.details}</p>}
+      <InlineText value={idea.details} max={LIMITS.details} label="Details" multiline onSave={saveDetails}>
+        {idea.details ? (
+          <div className="selected-body markdown">
+            <Markdown text={idea.details} />
+          </div>
+        ) : (
+          <p className="selected-body muted">No details yet. Double-click to add some.</p>
+        )}
+      </InlineText>
+      {textError && <p className="error">{textError}</p>}
       <Coordinates idea={idea} axes={axes} editable />
       <Recipe idea={idea} ideas={ideas} onSelect={onSelect} />
       <Relation
@@ -581,7 +705,7 @@ function SelectedSection({
           <button className="primary" onClick={() => setAction("iterate")}>
             Iterate on this
           </button>
-          <button className="ghost" onClick={() => setAction("edit")}>
+          <button className="ghost" onClick={onOpenPage} title="Open the idea page: title, details, pros and cons">
             Edit
           </button>
           <button className="ghost" onClick={() => setAction("links")}>
@@ -600,21 +724,6 @@ function SelectedSection({
       )}
 
       {action === "links" && <LinksForm idea={idea} ideas={ideas} onDone={() => setAction("none")} />}
-
-      {action === "edit" && (
-        <IdeaForm
-          submitLabel="Save"
-          initial={{ title: idea.title, details: idea.details }}
-          detailsLabel="Details"
-          onCancel={() => setAction("none")}
-          onSubmit={(title, details, done) =>
-            socket.emit("ws:edit", { ideaId: idea.id, title, details }, (res) => {
-              done(res);
-              if (res.ok) setAction("none");
-            })
-          }
-        />
-      )}
 
       {action === "iterate" && (
         <IdeaForm

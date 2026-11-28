@@ -13,7 +13,8 @@ export const AXIS_RANGE = 10;
  * ideas that go clearly further than anything in it reach the edge of the cube.
  */
 export const FIRST_ROUND_SPREAD = 6;
-export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 400, name: 16 } as const;
+/** Details, pros and cons keep their line breaks and are written in Markdown. */
+export const LIMITS = { prompt: 160, axis: 24, title: 60, details: 2000, notes: 6000, name: 16 } as const;
 /** A blend combines this many ideas. Each weight is a whole number in WEIGHT_RANGE. */
 export const BLEND = { min: 2, max: 4 } as const;
 export const WEIGHT_RANGE = { min: 1, max: 100 } as const;
@@ -42,6 +43,10 @@ export interface WsIdea {
   id: string;
   title: string;
   details: string;
+  /** Points in the idea's favour, in Markdown, from the idea page. Missing in older saves. */
+  pros?: string;
+  /** Points against it, in Markdown. */
+  cons?: string;
   authorId: string;
   authorName: string;
   /**
@@ -89,6 +94,8 @@ export interface WsClientEvents {
   "ws:add": (payload: { title: string; details: string }, ack: (res: WsAck) => void) => void;
   /** Anyone can edit any idea. */
   "ws:edit": (payload: { ideaId: string; title: string; details: string }, ack: (res: WsAck) => void) => void;
+  /** Sets an idea's pros and cons (Markdown). Anyone can. They don't move the idea. */
+  "ws:notes": (payload: { ideaId: string; pros: string; cons: string }, ack: (res: WsAck) => void) => void;
   /**
    * Sets an idea's position by hand, one value per priority, each clamped to
    * -AXIS_RANGE..AXIS_RANGE. Null puts it back where the AI placed it. Anyone can move any idea.
