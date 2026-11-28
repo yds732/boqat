@@ -57,20 +57,64 @@ Going back is always allowed. If someone adds a 3D idea after the map exists, it
 
 ## 3. UI
 
+### 3.0 Mock-ups
+
+Keane's mock-ups set the direction. They are references for layout and feel, not pixel specs.
+
+**First pass: the three stages, dark.**
+
+![Three stages: 3D Explore, 2D Organise, Wrap-up Communicate, dark theme](mockups/mindmap-stages-dark.png)
+
+**Second pass: light and dark side by side.** This is the one to build from where the two differ.
+
+![The 3D space, the map and the wrap-up, each in light and dark](mockups/mindmap-stages-light-dark.png)
+
+What we take from them:
+- **Stage navigation:** Explore, Organise and Wrap-up as the three items of a left rail (3D space, map) and a tab strip
+  above the map canvas ("Explore · 3D", "Organise · 2D", "Wrap-up"). Section 3.1 follows this.
+- **One accent:** green/mint for selected, Keep and the main idea. Other states are grey with labels. (The 3D page's
+  current blue accent moves to green as part of the theme tokens.)
+- **3D page:** a floating "Idea status" legend (Keep, Maybe, Dimmed), and a right inspector with description,
+  connections, **Actions: Keep / Maybe / Dim**, and notes.
+- **Map:** left panel with the project, idea status counts (Kept 12, Maybe 8, Dimmed 24), view switch (3D Space,
+  2D Map), actions (Add idea, Import ideas, New project) and a dismissable tip ("Drag to rearrange ideas, or double-click
+  to edit"). Centre card with a bulb icon; first-level branches as icon chips (Key Benefits, Target Audience,
+  Implementation, Next Steps); leaves as plain pills. Bottom bar: zoom, fit, Auto-layout. Minimap bottom right.
+- **Wrap-up:** a document page (Main Idea, Key Branches as bullets, then decisions and next steps) with an Export button.
+- **Themes:** light is warm off-white with soft grey edges; dark is near-black slate with a faint green tint. Same layout in both.
+
 ### 3.1 Shared stage bar (all three pages)
 
-A slim top bar on every page so it is obviously one product:
+Following the mock-ups: a left rail on every page with the logo, the three stages, the project, and the user and
+settings at the bottom, plus a slim top bar with the project picker, search, a 3D/2D switch and Share.
 
 ```
- ▲ Idea Space   "Make Week 5 less miserable"        [ 1 Explore ] [ 2 Map ] [ 3 Wrap up ]      Signed in as Keane
+ ┌───────────────┐
+ │ ▲ Idea Space  │   [Week 5 ideas ▾]   [ Search ideas… ]          ( 3D | 2D )  [Share]
+ │               │
+ │ ⬡ Explore     │   ← current stage filled in green
+ │ ⧉ Organise    │
+ │ ▤ Wrap-up     │
+ │               │
+ │ Projects      │
+ │  Week 5 ideas │
+ │               │
+ │ (KW)  ⚙  ☀/☾  │
+ └───────────────┘
 ```
 
-- The current stage is filled; the others are links. Map is greyed (but clickable, with a hint) until there's at least one Keep.
-- Numbers plus labels, not colour alone.
+- The current stage is filled; the others are links. Organise is greyed (but clickable, with a hint) until there's at least one Keep.
+- Icons plus labels, not colour alone.
+- Search filters the current stage (ideas in 3D, cards on the map). "Share" copies the page's LAN link. Both are
+  nice-to-haves after the core flow.
+- The 3D/2D switch in the top bar means Explore/Organise, which is clearer than the 3D page's existing "2D" camera
+  view; that camera view moves to the canvas controls.
 
 ### 3.2 Map page layout (`/map.html`)
 
-Modelled on Keane's mock-up: dark, calm, restrained.
+Modelled on Keane's mock-ups (section 3.0): calm, restrained, in light or dark. The sketch below is the
+first-pass layout; the second-pass mock-up moves the tray contents into the left panel's status counts and
+"Import ideas" action, which is the version to build.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -160,8 +204,9 @@ The animation plays the first time each person opens the map for a project, and 
 
 Keane asked for both. One setting covers the whole product, so switching stage never flips the theme.
 
+- **Mock-up:** the second image in section 3.0 shows every stage in both themes.
 - **Default:** follow the system setting (`prefers-color-scheme`). A sun/moon toggle in the stage bar overrides it
-  (System → Light → Dark), remembered per browser in `localStorage` and wrapped in try/catch so it never breaks the page.
+  (System → Light → Dark), sitting next to settings at the bottom of the left rail, remembered per browser in `localStorage` and wrapped in try/catch so it never breaks the page.
 - **One set of colour tokens** in `client/src/common/theme.css`, defined on `:root` for dark (the current look) and
   redefined under `[data-theme="light"]` and the light system preference. Pages use only the tokens.
 - **Dark:** today's charcoal/slate (`--bg #0a0c0f`, panels a step lighter), mint for Keep, subdued blue for Maybe.
@@ -284,7 +329,7 @@ The wrap-up stays on its own page and keeps its export options. Changes:
 - `shared/mindmap.ts`: the contract above.
 - `server/src/mindmap/`: `mindmap.ts` (state, marks, tree rules), `starter.ts` (AI + template starter), `sockets.ts`, tests.
 - `client/map.html`, `client/src/mindmap/`: page, canvas, layout, inspector, tray, transition animation.
-- `client/src/common/StageBar.tsx`: the shared stage bar, with the theme toggle.
+- `client/src/common/StageBar.tsx`: the shared left rail and top bar, with the theme toggle.
 - `client/src/common/theme.css` and `client/src/common/theme.ts`: colour tokens for light and dark, and the toggle logic.
 
 **Changed on the wrap-up branch (ours)**
@@ -330,7 +375,7 @@ From Keane:
 - Branch cards can be anything: features lifted from earlier ideas, questions, new ideas.
 - The AI may hand over a starter map, which the group reshapes.
 - Votes stay, and they suggest Keep / Maybe / Dim, which anyone can override.
-- Visual direction from the mock-up; transition inspired by 3Blue1Brown's matrix videos.
+- Visual direction from the mock-ups in section 3.0 (images in `docs/mockups/`); transition inspired by 3Blue1Brown's matrix videos.
 - Light and dark mode across all three pages.
 
 Proposed by Claude (correct any of these):
