@@ -7,7 +7,8 @@
       "Bash(ls:*)",
       "Bash(npm run dev)",
       "Bash(npm run build)",
-      "Bash(npm run lint)"
+      "Bash(npm run typecheck)",
+      "Bash(npm test)"
     ]
   }
 }
