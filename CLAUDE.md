@@ -1,12 +1,7 @@
 # boqat
 
-Camhack 2026 team project: **The Stall**, a stalling machine for students that turns into a
-three-second rule for supervisors. The plan lives in the team handover doc:
-https://claude.ai/artifact/9TiEaB9PF3egMNtGvYJchA. See README.md for the folder layout.
+Camhack 2026 team project. The idea isn't decided yet; this is a general Next.js starter.
 GitHub: https://github.com/yds732/boqat (public).
-
-- Must run with no internet: no Google fonts, CDNs or remote assets.
-- Tunable numbers live in `src/game/config.ts`; script text lives in `src/content/script.json`.
 
 @AGENTS.md
 
