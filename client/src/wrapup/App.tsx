@@ -43,7 +43,7 @@ export function App() {
         {!map.ready ? (
           <div className="empty">
             <h1>Finish the map first</h1>
-            <a className="button primary" href="/map.html">
+            <a className="button primary" href="/workspace.html#map">
               ← Back to the map
             </a>
           </div>

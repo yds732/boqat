@@ -21,6 +21,7 @@ import { Space, type ViewMode } from "./Space";
 import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
 import { PickBar } from "./PickBar";
+import { MapMode } from "../mindmap/MapMode";
 
 // Connects only once the page is listening (see App), so the state the server
 // sends straight after connecting can't arrive before anyone hears it.
@@ -272,6 +273,7 @@ export function App() {
         </div>
 
         {ready && state.calibrated && <PickBar user={user} selected={selected} />}
+        {ready && state.calibrated && <MapMode />}
 
         {hovered && hover && !liveSelection.includes(hovered.id) && (
           <div className="hovercard" style={{ left: hover.x + 16, top: hover.y + 12 }}>

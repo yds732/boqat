@@ -1,4 +1,4 @@
-// The Organise stage (/map.html): the group turns its kept 3D ideas into one
+// The Organise stage (inside the 3D page, workspace.html#map): the group turns its kept 3D ideas into one
 // shared mind map. Every change goes through the server and comes back to
 // everyone; undo and redo are per person and send the reverse change.
 
@@ -15,7 +15,8 @@ import { CardBar, IdeaDrawer, PickStatus } from "./Controls";
 /** Undo entries are worked out when they run, so they reverse the map as it is then. */
 type Step = () => MmCall | null;
 
-export function App() {
+/** `embedded`: drawn inside the 3D page (no rail), for the person already signed in there. */
+export function App({ embedded = false }: { embedded?: boolean } = {}) {
   const [state, setState] = useState<MindMapState | null>(null);
   const [presence, setPresence] = useState<Presence>({});
   const [connected, setConnected] = useState(socket.connected);
@@ -262,8 +263,8 @@ export function App() {
   const picks = Object.keys(state.picks).length;
 
   return (
-    <div className="with-rail">
-      <StageBar stage="organise" project={state.workspace.prompt} hints={{ wrapup: state.ready ? undefined : "Finish the map first" }} />
+    <div className={embedded ? "mm-embedded" : "with-rail"}>
+      {embedded ? null : <StageBar stage="organise" project={state.workspace.prompt} hints={{ wrapup: state.ready ? undefined : "Finish the map first" }} />}
       <main className="mm-shell">
         <div className="mm-stage" ref={canvasBox}>
           {built ? (

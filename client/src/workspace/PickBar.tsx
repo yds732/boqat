@@ -1,11 +1,12 @@
 // The bar along the bottom of the 3D space: pick the idea you want to take
 // forward. Once everyone connected has picked, the map builds and every 3D
-// page moves to it.
+// page opens it.
 
 import { useEffect, useRef, useState } from "react";
 import type { MindMapState } from "@idea-collider/shared/mindmap";
 import type { WsIdea } from "@idea-collider/shared/workspace";
 import { send, socket } from "../mindmap/client";
+import { openMap } from "../mindmap/MapMode";
 
 interface Props {
   user: { userId: string; name: string };
@@ -24,7 +25,7 @@ export function PickBar({ user, selected }: Props) {
       setMap(s);
       const started = s.building || s.cards.length > 0;
       if (!started) sawNoMap.current = true;
-      else if (sawNoMap.current) location.href = "/map.html";
+      else if (sawNoMap.current) openMap();
     };
     socket.on("connect", hello);
     socket.on("mm:state", onState);
@@ -47,7 +48,7 @@ export function PickBar({ user, selected }: Props) {
     return (
       <div className="pickbar">
         <span>{map.building ? "Making the map…" : "The map is ready"}</span>
-        <a className="primary pickbar-go" href="/map.html">
+        <a className="primary pickbar-go" href="#map">
           Open map →
         </a>
       </div>

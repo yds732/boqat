@@ -3,6 +3,7 @@
 // and anything further away is drawn more faintly, so depth still reads.
 
 import { useEffect, useRef } from "react";
+import { onThemeChange, readTokens, resolvedTheme, toRgb } from "../common/theme";
 import { AXIS_RANGE, type Vec3, type WsIdea } from "@idea-collider/shared/workspace";
 
 export type ViewMode = "3d" | "2d";
@@ -49,11 +50,26 @@ const COLORS = {
   final: "255, 214, 102",
 };
 
+// In light mode the canvas takes its colours from the theme tokens; dark keeps the values above.
+const DARK_COLORS = { ...COLORS };
+function useThemeColours() {
+  useEffect(() => {
+    const apply = (theme: "light" | "dark") => {
+      if (theme === "dark") return void Object.assign(COLORS, DARK_COLORS);
+      const t = readTokens(["--faint", "--muted", "--text", "--accent"]);
+      Object.assign(COLORS, { grid: toRgb(t["--faint"]), axis: toRgb(t["--muted"]), text: toRgb(t["--text"]), muted: toRgb(t["--muted"]), original: toRgb(t["--text"]), iteration: toRgb(t["--accent"]), edge: toRgb(t["--accent"]) });
+    };
+    apply(resolvedTheme());
+    return onThemeChange(apply);
+  }, []);
+}
+
 /** Depth from -1 (far) to 1 (near) becomes an opacity. */
 const fade = (depth: number) => 0.16 + 0.84 * Math.min(1, Math.max(0, (depth + 1) / 2));
 
 export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  useThemeColours();
   const props = useRef({ axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover });
   props.current = { axes, ideas, mode, selectedIds, focus, tray, onSelect, onHover };
 

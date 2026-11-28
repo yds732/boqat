@@ -22,7 +22,7 @@ const STAGES: { id: Stage; label: string; sub: string; href: string; icon: React
     id: "organise",
     label: "Organise",
     sub: "Map",
-    href: "/map.html",
+    href: "/workspace.html#map",
     icon: (
       <>
         <circle cx="12" cy="12" r="2.5" />

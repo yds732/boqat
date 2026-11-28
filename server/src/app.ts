@@ -112,7 +112,7 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   });
   attachWorkspace(workspaceNsp, workspace);
 
-  // The Map stage between the 3D space and the wrap-up (/map.html).
+  // The Map stage between the 3D space and the wrap-up (inside the 3D page, workspace.html#map).
   const mindMapNsp: MindMapNamespace = io.of("/mindmap");
   mindMap = new MindMap({
     workspace: () => workspace.state(),
