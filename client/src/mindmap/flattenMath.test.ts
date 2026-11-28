@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cubeMatrix, flattenMatrix, phaseAt, TIMINGS } from "./flatten";
+import { cubeMatrix, flattenMatrix, phaseAt, TIMINGS } from "./flattenMath";
 
 describe("flatten animation", () => {
   it("runs hold, squash, travel, settle, then done", () => {

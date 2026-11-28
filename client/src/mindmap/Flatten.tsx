@@ -5,7 +5,7 @@
 import { useEffect, useRef } from "react";
 import type { WsIdea } from "@idea-collider/shared/workspace";
 import { readTokens, toRgb } from "../common/theme";
-import { TOTAL_MS, apply, flattenMatrix, phaseAt, smoothstep } from "./flatten";
+import { TOTAL_MS, apply, flattenMatrix, phaseAt, smoothstep } from "./flattenMath";
 
 const YAW = -0.62;
 const PITCH = 0.38;
