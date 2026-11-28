@@ -4,7 +4,7 @@
 
 Our Camhack 2026 project for the theme "Out of sync". In group brainstorms the loudest person speaks first and everyone follows them; groups thinking together produce fewer ideas than the same people thinking alone ("production blocking", Diehl & Stroebe, 1987). The Collider fixes that by keeping everyone apart until the ideas collide.
 
-> **Status:** skeleton only. The workspaces, the shared contract (`shared/protocol.ts`) and a server that serves both pages over Socket.IO are in place. No game features are built yet.
+> **Status:** the server and game logic are built and tested (Agent A). The phone page, big screen and content are in progress.
 
 The full spec is in **[CLAUDE.md](CLAUDE.md)** (the team handover). If it isn't written there, it's out of scope.
 

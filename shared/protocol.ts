@@ -121,6 +121,8 @@ export interface ScreenState {
   /** The top 3 collisions during FINAL. */
   final?: Collision[];
   joinUrl: string;
+  /** Address of the take-home page. Only set in DONE: show it as the QR code. */
+  takeHomeUrl?: string;
 }
 
 /** Built separately for each player. During WRITE it must never contain other players' ideas. */
@@ -131,6 +133,8 @@ export interface PhoneState {
   myIdeas: Idea[];
   current?: Collision;
   final?: Collision[];
+  /** Address of the take-home page. Only set in DONE: show it as the link. */
+  takeHomeUrl?: string;
 }
 
 export interface CollisionPayload {
@@ -152,6 +156,31 @@ export interface RevealPayload {
   collision: Collision;
   /** Nicknames of the two authors. */
   authors: string[];
+}
+
+// ---------- Take-home page (HTTP, not a socket event) ----------
+// The server serves the phone page at /s/<sessionId>. That page fetches
+// GET /api/sessions/<sessionId>, which answers with a SessionSummary (or 404).
+
+export const takeHomePath = (sessionId: string) => `/s/${sessionId}`;
+export const sessionApiPath = (sessionId: string) => `/api/sessions/${sessionId}`;
+
+export interface SessionSummary {
+  sessionId: string;
+  challenge: string;
+  /** Every kept collision, in the order they were kept. */
+  kept: Collision[];
+  /** The winning collision and its authors' nicknames, once revealed. */
+  winner?: RevealPayload;
+}
+
+// ---------- Reconnecting (optional) ----------
+// A phone that reconnects sends phone:join again with the same nickname and
+// gets its player back. To make that instant and exact, also pass the playerId
+// from the first join when connecting: io({ auth: { playerId } }).
+
+export interface PhoneAuth {
+  playerId?: string;
 }
 
 // ---------- Socket.IO event maps ----------

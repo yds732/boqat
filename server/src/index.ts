@@ -1,14 +1,14 @@
-// Entry point: Express serves the client, Socket.IO carries the events in
-// shared/protocol.ts. In dev, Vite runs inside this server, so one port
-// serves everything. Owner: Agent A (after Agent 0's skeleton).
+// Entry point. Starts the server (app.ts), then serves the client pages:
+// through Vite in dev, so one port serves everything with hot reload, or from
+// client/dist in production.
 
-import { createServer } from "node:http";
-import { networkInterfaces } from "node:os";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { Server } from "socket.io";
-import type { ClientToServerEvents, ServerToClientEvents } from "@idea-collider/shared/protocol";
+import { createPitchWriterFromEnv } from "./ai";
+import { startApp } from "./app";
+import { createProfanityCheck } from "./profanity";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const clientDir = path.join(rootDir, "client");
@@ -22,29 +22,22 @@ try {
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === "production";
 
-/** The laptop's address on the local network, for the QR code. */
-export function lanAddress(): string {
-  for (const addresses of Object.values(networkInterfaces())) {
-    for (const a of addresses ?? []) {
-      if (a.family === "IPv4" && !a.internal) return a.address;
-    }
-  }
-  return "localhost";
-}
-
-const app = express();
-const httpServer = createServer(app);
-const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer);
-
-app.get("/health", (_req, res) => {
-  res.json({ ok: true });
+const { app, port, baseUrl } = await startApp({
+  port: PORT,
+  dataDir: path.join(rootDir, "data"),
+  contentDir: path.join(rootDir, "content"),
+  pitch: await createPitchWriterFromEnv(createProfanityCheck()),
 });
+
 app.get("/", (_req, res) => res.redirect("/screen.html"));
 app.get("/screen", (_req, res) => res.redirect("/screen.html"));
 app.get("/phone", (_req, res) => res.redirect("/phone.html"));
 
+// The take-home page at /s/<sessionId> is the phone page; it reads the id from the address.
 if (isProd) {
-  app.use(express.static(path.join(clientDir, "dist")));
+  const dist = path.join(clientDir, "dist");
+  app.get("/s/:id", (_req, res) => res.sendFile(path.join(dist, "phone.html")));
+  app.use(express.static(dist));
 } else {
   const { createServer: createViteServer } = await import("vite");
   const vite = await createViteServer({
@@ -53,17 +46,17 @@ if (isProd) {
     server: { middlewareMode: true },
     appType: "mpa",
   });
+  app.get("/s/:id", async (req, res, next) => {
+    try {
+      const html = await readFile(path.join(clientDir, "phone.html"), "utf8");
+      res.type("html").send(await vite.transformIndexHtml(req.originalUrl, html));
+    } catch (err) {
+      next(err);
+    }
+  });
   app.use(vite.middlewares);
 }
 
-io.on("connection", (socket) => {
-  console.log(`socket connected: ${socket.id}`);
-  socket.on("disconnect", () => console.log(`socket disconnected: ${socket.id}`));
-});
-
-httpServer.listen(PORT, "0.0.0.0", () => {
-  const lan = lanAddress();
-  console.log(`Idea Collider ${isProd ? "(production)" : "(dev)"}`);
-  console.log(`  Big screen: http://localhost:${PORT}/screen.html`);
-  console.log(`  Phones:     http://${lan}:${PORT}/phone.html`);
-});
+console.log(`Idea Collider ${isProd ? "(production)" : "(dev)"}`);
+console.log(`  Big screen: http://localhost:${port}/screen.html`);
+console.log(`  Phones:     ${baseUrl}/phone.html`);
