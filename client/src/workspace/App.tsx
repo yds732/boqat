@@ -20,6 +20,7 @@ import {
 import { Space, type ViewMode } from "./Space";
 import { BlendSection, DEFAULT_WEIGHT, ReadmeModal, Recipe } from "./Blend";
 import { SampleSection } from "./Samples";
+import { PickBar } from "./PickBar";
 
 // Connects only once the page is listening (see App), so the state the server
 // sends straight after connecting can't arrive before anyone hears it.
@@ -266,10 +267,11 @@ export function App() {
             <i className="arrow-key" /> Inspired
           </span>
           <span className="legend-hint">
-            Shift-click several to blend or iterate ·{" "}
             {mode === "3d" ? "Drag to rotate · scroll to zoom" : `Fainter = further back${state.axes[2] ? ` on ${state.axes[2]}` : ""}`}
           </span>
         </div>
+
+        {ready && state.calibrated && <PickBar user={user} selected={selected} />}
 
         {hovered && hover && !liveSelection.includes(hovered.id) && (
           <div className="hovercard" style={{ left: hover.x + 16, top: hover.y + 12 }}>

@@ -42,6 +42,7 @@ interface Saved {
   ready: boolean;
   starterBy: "ai" | "template" | null;
   builtAt: number | null;
+  picks?: Record<string, string>;
 }
 
 const MARKS: Mark[] = ["keep", "maybe", "dim"];
@@ -66,6 +67,8 @@ export class MindMap {
   private starterBy: "ai" | "template" | null = null;
   private builtAt: number | null = null;
   private building: Promise<void> | null = null;
+  private picks: Record<string, string> = {};
+  private people: { userId: string; name: string }[] = [];
 
   constructor(private readonly opts: MindMapOptions) {
     this.load();
@@ -93,6 +96,29 @@ export class MindMap {
     return this.changed();
   }
 
+  // ---------- Picks ----------
+
+  /** One pick per person; a pick for a new idea replaces the old one. */
+  pick(userId: unknown, ideaId: unknown): MmAck {
+    if (typeof userId !== "string" || !userId || userId.length > 64) return fail("Open the Idea Space first.");
+    if (ideaId === null) delete this.picks[userId];
+    else if (this.hasIdea(ideaId)) this.picks[userId] = ideaId;
+    else return fail("That idea no longer exists.");
+    return this.everyonePicked() ? this.build() : this.changed();
+  }
+
+  /** Who is connected now. Someone leaving can complete the picks. */
+  setPeople(people: { userId: string; name: string }[]): void {
+    this.people = people;
+    if (this.everyonePicked()) this.build();
+    else this.opts.onChange(this.state());
+  }
+
+  private everyonePicked(): boolean {
+    if (this.cards.length || this.building || !this.people.length) return false;
+    return this.people.every((p) => this.picks[p.userId]);
+  }
+
   setIncludeMaybe(on: unknown): MmAck {
     this.includeMaybe = on === true;
     return this.changed();
@@ -106,7 +132,7 @@ export class MindMap {
     if (this.cards.length) return fail("The map is already built. Start it again first.");
     const ws = this.opts.workspace();
     const included = ws.ideas.filter((i) => this.included(i.id)).map((i) => i.id);
-    if (!included.length) return fail("Mark at least one idea Keep first.");
+    if (!included.length) return fail("Pick at least one idea first.");
     const req: StarterRequest = { prompt: ws.prompt, axes: ws.axes, ideas: ws.ideas, votes: structuredClone(this.votes), included };
     const prompt = ws.prompt;
     this.building = (async () => {
@@ -323,10 +349,12 @@ export class MindMap {
       this.isReady = false;
       this.starterBy = null;
       this.builtAt = null;
+      this.picks = {};
     }
     const ids = new Set(ws.ideas.map((i) => i.id));
     for (const id of Object.keys(this.votes)) if (!ids.has(id)) delete this.votes[id];
     for (const id of Object.keys(this.overrides)) if (!ids.has(id)) delete this.overrides[id];
+    for (const [u, id] of Object.entries(this.picks)) if (!ids.has(id)) delete this.picks[u];
     for (const c of this.cards) if (c.sourceIds.some((s) => !ids.has(s))) c.sourceIds = c.sourceIds.filter((s) => ids.has(s));
     if (emit) this.changed();
     else this.save();
@@ -347,6 +375,8 @@ export class MindMap {
       building: this.building !== null,
       starterBy: this.starterBy,
       builtAt: this.builtAt,
+      picks: { ...this.picks },
+      people: this.people.map((p) => ({ ...p })),
     };
   }
 
@@ -358,6 +388,8 @@ export class MindMap {
   // ---------- Internals ----------
 
   private included(ideaId: string): boolean {
+    const picked = Object.values(this.picks);
+    if (picked.length) return picked.includes(ideaId);
     const mark = this.overrides[ideaId] ?? suggestedMark(this.votes, ideaId);
     return mark === "keep" || (mark === "maybe" && this.includeMaybe);
   }
@@ -485,6 +517,7 @@ export class MindMap {
       ready: this.isReady,
       starterBy: this.starterBy,
       builtAt: this.builtAt,
+      picks: this.picks,
     };
     try {
       mkdirSync(path.dirname(this.opts.file), { recursive: true });
@@ -509,6 +542,7 @@ export class MindMap {
       this.isReady = saved.ready ?? false;
       this.starterBy = saved.starterBy ?? null;
       this.builtAt = saved.builtAt ?? null;
+      this.picks = saved.picks ?? {};
     } catch {
       // Nothing saved yet.
     }

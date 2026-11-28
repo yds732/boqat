@@ -78,9 +78,9 @@ describe("votes and marks", () => {
 });
 
 describe("building", () => {
-  it("refuses with no Keeps", () => {
+  it("refuses with nothing picked or kept", () => {
     const { map } = setup();
-    expect(map.build()).toEqual({ ok: false, error: "Mark at least one idea Keep first." });
+    expect(map.build()).toEqual({ ok: false, error: "Pick at least one idea first." });
   });
 
   it("builds the template map from Keeps only, unless Maybe is included", async () => {
@@ -241,5 +241,44 @@ describe("following the workspace", () => {
     expect(again.state().cards).toEqual(s.map.state().cards);
     expect(again.state().ready).toBe(true);
     expect(again.state().marks.a.override).toBe("keep");
+  });
+});
+
+describe("picks", () => {
+  it("builds the map by itself once everyone connected has picked, from the picked ideas only", async () => {
+    const { map } = setup();
+    map.setPeople([
+      { userId: "u1", name: "Sam" },
+      { userId: "u2", name: "Ali" },
+    ]);
+    expect(map.pick("u1", "a")).toEqual({ ok: true });
+    expect(map.state().building).toBe(false);
+    map.pick("u2", "d");
+    expect(map.state().building).toBe(true);
+    await map.settled();
+    const sources = map.state().cards.flatMap((c) => c.sourceIds);
+    expect(sources.sort()).toEqual(["a", "d"]);
+  });
+
+  it("lets a person change or take back a pick, and someone leaving can complete the picks", async () => {
+    const { map } = setup();
+    map.setPeople([
+      { userId: "u1", name: "Sam" },
+      { userId: "u2", name: "Ali" },
+    ]);
+    map.pick("u1", "a");
+    map.pick("u1", "b");
+    expect(map.state().picks).toEqual({ u1: "b" });
+    map.pick("u1", null);
+    expect(map.state().picks).toEqual({});
+    map.pick("u1", "c");
+    map.setPeople([{ userId: "u1", name: "Sam" }]);
+    await map.settled();
+    expect(map.state().cards.length).toBeGreaterThan(0);
+  });
+
+  it("refuses a pick for an idea that doesn't exist", () => {
+    const { map } = setup();
+    expect(map.pick("u1", "nope").ok).toBe(false);
   });
 });

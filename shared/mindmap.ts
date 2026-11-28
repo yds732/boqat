@@ -62,6 +62,10 @@ export interface MindMapState {
   starterBy: "ai" | "template" | null;
   /** When the map was built: 3D ideas added after it show as new. */
   builtAt: number | null;
+  /** Each person's one pick in the 3D space: user id → idea id. Once picks exist, the map is built from them. */
+  picks: Record<string, string>;
+  /** Who is connected now, on either page. When all of them have picked, the map builds itself. Not saved. */
+  people: { userId: string; name: string }[];
 }
 
 /** Who has which card selected, by connection. Not saved. */
@@ -94,6 +98,8 @@ export interface MmClientEvents {
   "mm:vote": (payload: { ideaId: string; vote: Vote | 0 }, ack: (res: MmAck) => void) => void;
   /** Overrides the suggested mark, or null to follow the vote again. */
   "mm:mark": (payload: { ideaId: string; mark: Mark | null }, ack: (res: MmAck) => void) => void;
+  /** This person's pick (null takes it back). Builds the map once everyone connected has picked. */
+  "mm:pick": (payload: { ideaId: string | null }, ack: (res: MmAck) => void) => void;
   "mm:includeMaybe": (payload: { on: boolean }, ack: (res: MmAck) => void) => void;
   /** Builds the starter map (AI, or the template without it). Refused once a map exists. */
   "mm:build": (ack: (res: MmAck) => void) => void;

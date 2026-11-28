@@ -3,14 +3,13 @@
 // everyone; undo and redo are per person and send the reverse change.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { childrenOf, effectiveMark, type CardEdit, type MapCard, type Mark, type MindMapState, type MmAck, type Presence } from "@idea-collider/shared/mindmap";
+import { childrenOf, type CardEdit, type MapCard, type MindMapState, type MmAck, type Presence } from "@idea-collider/shared/mindmap";
 import { StageBar } from "../common/StageBar";
 import { loadUser, saveUser, send, socket, type MmCall, type User } from "./client";
 import { History } from "./history";
-import { Inspector } from "./Inspector";
 import { bounds, layoutTree } from "./layout";
 import { MapCanvas, type View } from "./MapCanvas";
-import { Tray } from "./Tray";
+import { CardBar, IdeaDrawer, PickStatus } from "./Controls";
 
 /** Undo entries are worked out when they run, so they reverse the map as it is then. */
 type Step = () => MmCall | null;
@@ -24,6 +23,7 @@ export function App() {
   const [editing, setEditing] = useState<{ id: string; seed: string | null } | null>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [error, setError] = useState("");
+  const [drawer, setDrawer] = useState(false);
   const history = useRef(new History<Step>());
   const [, setHistoryTick] = useState(0);
   const canvasBox = useRef<HTMLDivElement>(null);
@@ -182,12 +182,6 @@ export function App() {
     void act({ event: "mm:centre", payload: { cardId } }, () => ({ event: "mm:centre", payload: { cardId: old } }));
   };
 
-  const autoLayout = async () => {
-    const pinned = (stateRef.current?.cards ?? []).filter((c) => c.pinned);
-    for (const c of pinned) await run({ event: "mm:pin", payload: { cardId: c.id, pinned: null } });
-    fit();
-  };
-
   const undo = async () => {
     const step = history.current.undo();
     setHistoryTick((n) => n + 1);
@@ -261,33 +255,15 @@ export function App() {
   if (!state) return <div className="mm-loading">{connected ? "Loading the map…" : "Connecting…"}</div>;
 
   const selectedCards = selected.map((id) => state.cards.find((c) => c.id === id)).filter((c): c is MapCard => !!c);
-  const kept = state.workspace.ideas.filter((i) => effectiveMark(state, i.id) === "keep").length;
-  const vote = (ideaId: string, v: 1 | -1 | 0) => void run({ event: "mm:vote", payload: { ideaId, vote: v } });
-  const mark = (ideaId: string, m: Mark | null) => void run({ event: "mm:mark", payload: { ideaId, mark: m } });
+  const built = state.cards.length > 0;
+  const picks = Object.keys(state.picks).length;
 
   return (
     <div className="with-rail">
-      <StageBar stage="organise" project={state.workspace.prompt} hints={{ wrapup: state.ready ? undefined : "Tick “Map is ready” first" }} />
+      <StageBar stage="organise" project={state.workspace.prompt} hints={{ wrapup: state.ready ? undefined : "Finish the map first" }} />
       <main className="mm-shell">
-        <Tray
-          state={state}
-          userId={user.userId}
-          onVote={vote}
-          onMark={mark}
-          onIncludeMaybe={(on) => void run({ event: "mm:includeMaybe", payload: { on } })}
-          onBuild={() => {
-            history.current.clear();
-            void run({ event: "mm:build" });
-          }}
-          onClear={() => {
-            history.current.clear();
-            void run({ event: "mm:clear" });
-          }}
-          onAddIdea={(ideaId) => addIdea(ideaId, null)}
-          onNewCard={() => state.centreId && addChild(state.centreId)}
-        />
         <div className="mm-stage" ref={canvasBox}>
-          {state.cards.length ? (
+          {built ? (
             <MapCanvas
               cards={state.cards}
               centreId={state.centreId}
@@ -312,37 +288,71 @@ export function App() {
           ) : (
             <div className="mm-empty">
               {state.building ? (
-                <p className="mm-building">Building the map from {kept} kept {kept === 1 ? "idea" : "ideas"}…</p>
+                <h1 className="mm-building">Making your map…</h1>
               ) : (
                 <>
-                  <h1>Organise your ideas</h1>
-                  <p>Vote and mark ideas on the left. Keep the ones worth building on, then press Build map. You'll get a starter map with a main idea in the centre to reshape together.</p>
+                  <h1>Pick your idea</h1>
+                  <p>The map opens when everyone has picked one.</p>
+                  <PickStatus state={state} userId={user.userId} />
+                  <div className="mm-empty-actions">
+                    <a className="button primary" href="/workspace.html">
+                      Pick in 3D
+                    </a>
+                    {picks ? (
+                      <button type="button" onClick={() => void run({ event: "mm:build" })}>
+                        Start now
+                      </button>
+                    ) : null}
+                  </div>
                 </>
               )}
             </div>
           )}
-          {state.cards.length ? (
-            <div className="mm-toolbar" role="toolbar" aria-label="Map controls">
-              <button type="button" title="Zoom out" onClick={() => setView((v) => zoomAt(v, 1 / 1.2, canvasBox.current))}>
-                −
+
+          {built ? (
+            <div className="mm-topbar" role="toolbar" aria-label="Map">
+              <button type="button" disabled={!history.current.canUndo} onClick={() => void undo()} title="Undo (Ctrl-Z)" aria-label="Undo">
+                ↶
               </button>
-              <button type="button" title="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.2, canvasBox.current))}>
-                +
+              <button type="button" disabled={!history.current.canRedo} onClick={() => void redo()} title="Redo (Ctrl-Shift-Z)" aria-label="Redo">
+                ↷
               </button>
-              <button type="button" onClick={fit}>
-                Fit
+              <button type="button" onClick={fit} title="Fit to screen" aria-label="Fit to screen">
+                ⤢
               </button>
-              <button type="button" onClick={() => void autoLayout()} title="Put every card back where the layout places it">
-                Auto-layout
+              <button type="button" className={drawer ? "on" : ""} onClick={() => setDrawer((d) => !d)}>
+                + Ideas
               </button>
-              <button type="button" disabled={!history.current.canUndo} onClick={() => void undo()} title="Undo (Ctrl/Cmd-Z)">
-                Undo
-              </button>
-              <button type="button" disabled={!history.current.canRedo} onClick={() => void redo()} title="Redo (Shift-Ctrl/Cmd-Z)">
-                Redo
+              <button
+                type="button"
+                className="primary"
+                onClick={async () => {
+                  const res = await run({ event: "mm:ready", payload: { ready: true } });
+                  if (res.ok) location.href = "/wrapup.html";
+                }}
+              >
+                Done →
               </button>
             </div>
           ) : null}
+
+          {built && drawer ? <IdeaDrawer state={state} onAdd={(id) => addIdea(id, null)} onClose={() => setDrawer(false)} /> : null}
+
+          {built ? (
+            <CardBar
+              state={state}
+              selected={selectedCards}
+              onAddChild={(id) => void addChild(id)}
+              onRename={(id) => setEditing({ id, seed: null })}
+              onCentre={makeCentre}
+              onDelete={deleteCard}
+              onMerge={mergeCards}
+              onDescribe={(cardId, description) => editCard({ cardId, description })}
+            />
+          ) : null}
+
+          {built && !selected.length ? <div className="mm-tip">Click a card to edit · drag it onto another to move it</div> : null}
+
           {error ? (
             <div className="mm-error" role="alert" onClick={() => setError("")}>
               {error}
@@ -350,29 +360,9 @@ export function App() {
           ) : null}
           {!connected ? <div className="mm-offline">Reconnecting…</div> : null}
         </div>
-        <Inspector
-          state={state}
-          selected={selectedCards}
-          onEdit={editCard}
-          onAddChild={(id) => void addChild(id)}
-          onCentre={makeCentre}
-          onDelete={deleteCard}
-          onMerge={mergeCards}
-          onSelect={(id) => setSelected([id])}
-          onReady={(ready) => void run({ event: "mm:ready", payload: { ready } })}
-        />
       </main>
     </div>
   );
-}
-
-function zoomAt(v: View, factor: number, box: HTMLElement | null): View {
-  const rect = box?.getBoundingClientRect();
-  const cx = rect ? rect.width / 2 : 0;
-  const cy = rect ? rect.height / 2 : 0;
-  const scale = Math.min(2.5, Math.max(0.25, v.scale * factor));
-  const k = scale / v.scale;
-  return { scale, x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k };
 }
 
 function Join({ onJoin }: { onJoin: (name: string) => void }) {
@@ -385,9 +375,8 @@ function Join({ onJoin }: { onJoin: (name: string) => void }) {
           if (name.trim()) onJoin(name);
         }}
       >
-        <h1>Join the map</h1>
-        <p>Your name shows on the card you're working on, so others don't edit it at the same time.</p>
-        <input autoFocus value={name} maxLength={16} placeholder="Your name" onChange={(e) => setName(e.target.value)} />
+        <h1>Your name</h1>
+        <input autoFocus value={name} maxLength={16} placeholder="e.g. Sam" onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="primary" disabled={!name.trim()}>
           Join
         </button>
