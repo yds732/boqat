@@ -1,0 +1,112 @@
+/* Colour tokens for every Idea Space page. Dark is the default; light comes
+   from the system preference or the toggle (data-theme on <html>). Pages and
+   canvases use only these. Accents are one hue per role, darkened in light
+   mode until text passes 4.5:1 and edges 3:1. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0c0f;
+  --panel: #0f1216;
+  --raise: #151a20;
+  --line: #1e232b;
+  --line-strong: #2a313b;
+  --text: #e6e9ee;
+  --muted: #8f98a6;
+  --faint: #5b6472;
+  --accent: #4fd1a1;
+  --accent-ink: #04140d;
+  --accent-soft: rgba(79, 209, 161, 0.14);
+  --keep: #4fd1a1;
+  --maybe: #8fa6cc;
+  --dim: #5b6472;
+  --danger: #ff8a8a;
+  --grid: #222a33;
+  --card: #12161c;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --branch-1: #4fd1a1;
+  --branch-2: #7aa2ff;
+  --branch-3: #e5b567;
+  --branch-4: #d68bd6;
+  --branch-5: #6cc5d9;
+  --branch-6: #ef8f7a;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f7f7f4;
+    --panel: #ffffff;
+    --raise: #f0f0ec;
+    --line: #e4e4df;
+    --line-strong: #cfcfc8;
+    --text: #1b1f24;
+    --muted: #59616d;
+    --faint: #8a909a;
+    --accent: #12805a;
+    --accent-ink: #ffffff;
+    --accent-soft: rgba(18, 128, 90, 0.1);
+    --keep: #12805a;
+    --maybe: #3f5f8f;
+    --dim: #8a909a;
+    --danger: #b3261e;
+    --grid: #dcdcd5;
+    --card: #ffffff;
+    --shadow: 0 6px 18px rgba(27, 31, 36, 0.08);
+    --branch-1: #12805a;
+    --branch-2: #2f5fd0;
+    --branch-3: #93650f;
+    --branch-4: #9b3f9b;
+    --branch-5: #1f7a8f;
+    --branch-6: #b4472f;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f4;
+  --panel: #ffffff;
+  --raise: #f0f0ec;
+  --line: #e4e4df;
+  --line-strong: #cfcfc8;
+  --text: #1b1f24;
+  --muted: #59616d;
+  --faint: #8a909a;
+  --accent: #12805a;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(18, 128, 90, 0.1);
+  --keep: #12805a;
+  --maybe: #3f5f8f;
+  --dim: #8a909a;
+  --danger: #b3261e;
+  --grid: #dcdcd5;
+  --card: #ffffff;
+  --shadow: 0 6px 18px rgba(27, 31, 36, 0.08);
+  --branch-1: #12805a;
+  --branch-2: #2f5fd0;
+  --branch-3: #93650f;
+  --branch-4: #9b3f9b;
+  --branch-5: #1f7a8f;
+  --branch-6: #b4472f;
+}
+
+/* Print and PDF are always light. */
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --raise: #f4f4f1;
+    --line: #e4e4df;
+    --line-strong: #cfcfc8;
+    --text: #1b1f24;
+    --muted: #59616d;
+    --faint: #8a909a;
+    --accent: #12805a;
+    --accent-ink: #ffffff;
+    --keep: #12805a;
+    --maybe: #3f5f8f;
+    --dim: #8a909a;
+    --card: #ffffff;
+  }
+}
