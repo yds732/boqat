@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./protocol": "./protocol.ts",
-    "./workspace": "./workspace.ts"
+    "./workspace": "./workspace.ts",
+    "./summary": "./summary.ts"
   }
 }

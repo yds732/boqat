@@ -18,6 +18,9 @@ import { loadChallenges, loadDeck, loadSeedPlayers } from "./wildcards";
 import type { Placer } from "./workspace/placer";
 import { attachWorkspace, type WorkspaceNamespace } from "./workspace/sockets";
 import { Workspace } from "./workspace/workspace";
+import { attachWrapUp, type WrapUpNamespace } from "./summary/sockets";
+import { WrapUp } from "./summary/wrapup";
+import type { WrapUpWriter } from "./summary/writer";
 
 export interface AppOptions {
   /** 0 picks any free port. */
@@ -30,6 +33,8 @@ export interface AppOptions {
   lanHost?: string;
   /** Places ideas in the workspace, or null for estimated positions. */
   placer?: Placer | null;
+  /** Writes the wrap-up's summary and next steps, or null to use the template. */
+  wrapUpWriter?: WrapUpWriter | null;
 }
 
 export interface RunningApp {
@@ -38,6 +43,7 @@ export interface RunningApp {
   io: ColliderServer;
   session: Session;
   workspace: Workspace;
+  wrapUp: WrapUp;
   port: number;
   /** For example http://192.168.1.20:3000 */
   baseUrl: string;
@@ -82,13 +88,27 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
   attachSockets(io, session);
 
   const workspaceNsp: WorkspaceNamespace = io.of("/workspace");
+  let wrapUp: WrapUp | undefined;
   const workspace = new Workspace({
     placer: opts.placer ?? null,
     isProfane: createProfanityCheck(),
-    onChange: (state) => workspaceNsp.emit("ws:state", state),
+    onChange: (state) => {
+      workspaceNsp.emit("ws:state", state);
+      wrapUp?.sync();
+    },
     file: path.join(opts.dataDir, "workspace.json"),
   });
   attachWorkspace(workspaceNsp, workspace);
+
+  // The wrap-up at the end of an Idea Space session (/wrapup.html).
+  const wrapUpNsp: WrapUpNamespace = io.of("/wrapup");
+  wrapUp = new WrapUp({
+    workspace: () => workspace.state(),
+    writer: opts.wrapUpWriter ?? null,
+    onChange: (state) => wrapUpNsp.emit("wu:state", state),
+    file: path.join(opts.dataDir, "wrapup.json"),
+  });
+  attachWrapUp(wrapUpNsp, app, wrapUp);
 
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
@@ -110,5 +130,5 @@ export async function startApp(opts: AppOptions): Promise<RunningApp> {
       void io.close(() => resolve());
     });
 
-  return { app, httpServer, io, session, workspace, port, baseUrl, close };
+  return { app, httpServer, io, session, workspace, wrapUp, port, baseUrl, close };
 }
