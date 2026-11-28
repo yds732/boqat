@@ -23,6 +23,8 @@ interface Props {
 
 /** Opacity for anything greyed out by the focus view. */
 const DIMMED = 0.1;
+/** Opacity for ideas outside a selection of two or more: faint, but still readable. */
+const UNSELECTED = 0.2;
 
 interface Projected {
   x: number;
@@ -89,7 +91,13 @@ export function Space({ axes, ideas, mode, selectedIds, focus, tray, onSelect, o
     const draw = (now: number) => {
       const v = view.current;
       const { axes, ideas, mode, selectedIds, focus, tray } = props.current;
-      const lit = (id: string) => (focus === null || focus.has(id) ? 1 : DIMMED);
+      // With two or more ideas selected, the rest grey out until you hover over one.
+      const picking = focus === null && selectedIds.length >= 2;
+      const lit = (id: string) => {
+        if (focus !== null) return focus.has(id) ? 1 : DIMMED;
+        if (picking) return selectedIds.includes(id) || id === v.hoverId ? 1 : UNSELECTED;
+        return 1;
+      };
 
       // Ease the camera into place for the 2D view.
       const targetYaw = mode === "2d" ? 0 : v.yaw;
