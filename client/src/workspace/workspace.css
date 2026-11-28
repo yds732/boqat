@@ -314,3 +314,21 @@ input.weight { width: 100%; accent-color: var(--blend); }
 .grab-note strong { font-weight: 600; }
 
 .segmented button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* ---------- Sample data dropdown, typed values ---------- */
+
+.disclosure > summary { cursor: pointer; list-style: none; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure-mark {
+  width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg); transition: transform 120ms; margin-right: 4px;
+}
+.disclosure[open] .disclosure-mark { transform: rotate(45deg); }
+.disclosure:not([open]) > summary { margin-bottom: 0; }
+.disclosure[open] > summary { margin-bottom: 4px; }
+.disclosure > :not(summary) + * { margin-top: 12px; }
+.disclosure > summary + * { margin-top: 8px; }
+
+.coords-editable dd { cursor: text; border-radius: 3px; }
+.coords-editable dd:hover { background: var(--raise); }
+.coord-input { width: 100%; padding: 1px 4px; font-family: var(--mono); font-size: 13px; }

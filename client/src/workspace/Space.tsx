@@ -33,11 +33,14 @@ const PLACE_EVERY_MS = 60;
 
 /**
  * A dot grows with how much is written about the idea and how connected it is:
- * from 0.8x for a bare title with no links to 2x for a full description and 5+ links.
+ * from 0.6x for a bare title with no links to 2.6x for a full description and 5+ links.
  */
 export function dotScale(detailsLength: number, links: number): number {
-  return 0.8 + 0.6 * Math.min(1, detailsLength / 300) + 0.6 * Math.min(1, links / 5);
+  return 0.6 + Math.min(1, detailsLength / 300) + Math.min(1, links / 5);
 }
+
+/** In the one-priority view, titles slant at 45 degrees; two this close (in px) would overlap. */
+const SLANT_SPACING = 26;
 
 interface Box {
   x: number;
@@ -212,21 +215,36 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
       ctx.lineWidth = 1;
       ctx.lineCap = "round";
 
+      // With a single priority there's only a line: no cube, grid or other axes.
+      const oneAxis = axes.length === 1;
+
       // Cube at -10..10 and a light grid on its back walls.
       const R = AXIS_RANGE;
       const corners: Vec3[] = [];
-      for (const x of [-R, R]) for (const y of [-R, R]) for (const z of [-R, R]) corners.push([x, y, z]);
-      for (let i = 0; i < corners.length; i++) {
-        for (let j = i + 1; j < corners.length; j++) {
-          const diff = corners[i].filter((c, k) => c !== corners[j][k]).length;
-          if (diff === 1) line(corners[i], corners[j], COLORS.grid, 0.32, 6);
+      if (!oneAxis) {
+        for (const x of [-R, R]) for (const y of [-R, R]) for (const z of [-R, R]) corners.push([x, y, z]);
+        for (let i = 0; i < corners.length; i++) {
+          for (let j = i + 1; j < corners.length; j++) {
+            const diff = corners[i].filter((c, k) => c !== corners[j][k]).length;
+            if (diff === 1) line(corners[i], corners[j], COLORS.grid, 0.32, 6);
+          }
         }
-      }
-      for (const t of [-R / 2, 0, R / 2]) {
-        line([-R, t, -R], [R, t, -R], COLORS.grid, 0.09, 4);
-        line([t, -R, -R], [t, R, -R], COLORS.grid, 0.09, 4);
-        line([-R, -R, t], [R, -R, t], COLORS.grid, 0.09, 4);
-        line([t, -R, -R], [t, -R, R], COLORS.grid, 0.09, 4);
+        for (const t of [-R / 2, 0, R / 2]) {
+          line([-R, t, -R], [R, t, -R], COLORS.grid, 0.09, 4);
+          line([t, -R, -R], [t, R, -R], COLORS.grid, 0.09, 4);
+          line([-R, -R, t], [R, -R, t], COLORS.grid, 0.09, 4);
+          line([t, -R, -R], [t, -R, R], COLORS.grid, 0.09, 4);
+        }
+      } else {
+        // Small ticks every 5 along the one axis.
+        for (const t of [-R / 2, 0, R / 2]) {
+          const at = project([t, 0, 0]);
+          ctx.strokeStyle = `rgba(${COLORS.grid}, 0.5)`;
+          ctx.beginPath();
+          ctx.moveTo(at.x, at.y - 4);
+          ctx.lineTo(at.x, at.y + 4);
+          ctx.stroke();
+        }
       }
 
       /** Space already used by text, so idea labels can keep clear of it (axis names first). */
@@ -240,6 +258,7 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
         a[k] = -R;
         b[k] = R;
         const used = k < axes.length;
+        if (oneAxis && !used) continue;
         line(a, b, COLORS.axis, used ? 0.75 : 0.22, 8);
         // In 2D the third axis points at you, so its labels would pile up in the middle.
         if (mode === "2d" && k === 2) continue;
@@ -463,12 +482,30 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
       // the right of its dot, then left, above and below; if all of those would cover
       // a title (or axis name) already drawn, it's greyed right down instead, so the
       // front stays readable.
-      labels.sort((a, b) => (a.active === b.active ? b.depth - a.depth : a.active ? -1 : 1));
+      // After the selected or hovered ones, bigger dots claim their spot before smaller ones.
+      labels.sort((a, b) => (a.active !== b.active ? (a.active ? -1 : 1) : b.r !== a.r ? b.r - a.r : b.depth - a.depth));
       // drawBoxedLabel pads the text by 5px each side and draws its box from 13px above the baseline.
       const PAD = 5;
       const BOX_H = 18;
       const GAP = 4;
-      for (const l of labels) {
+      // One priority: every point sits on one line, so titles slant at 45 degrees, up and to
+      // the right, or down and to the right when that side is taken.
+      const slantedUp: number[] = [];
+      const slantedDown: number[] = [];
+      for (const l of oneAxis ? labels : []) {
+        ctx.font = `${l.active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
+        const clear = (xs: number[]) => !xs.some((x) => Math.abs(x - l.x) < SLANT_SPACING);
+        const up = clear(slantedUp);
+        const down = !up && clear(slantedDown);
+        if (up) slantedUp.push(l.x);
+        if (down) slantedDown.push(l.x);
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(((down ? 1 : -1) * Math.PI) / 4);
+        drawBoxedLabel(ctx, l.text, l.r + GAP + PAD, 4, up || down ? COLORS.text : COLORS.muted, up || down ? l.alpha : 0.22 * l.alpha);
+        ctx.restore();
+      }
+      for (const l of oneAxis ? [] : labels) {
         ctx.font = `${l.active ? 600 : 500} 12px ui-sans-serif, -apple-system, 'Inter', 'Segoe UI', sans-serif`;
         const w = ctx.measureText(l.text).width + PAD * 2;
         const spots: Box[] = [
@@ -536,8 +573,7 @@ export function Space({ axes, ideas, mode, titles, selectedIds, focus, tray, onS
       const v = view.current;
       const id = pick(clientX, clientY).id;
       const idea = id ? props.current.ideas.find((i) => i.id === id) : undefined;
-      // A blend sits between its ideas, so it can't be moved by hand.
-      if (!idea || !idea.position || idea.blend) return false;
+      if (!idea || !idea.position) return false;
       const pos = [...(v.shown.get(idea.id)?.pos ?? idea.position)] as Vec3;
       v.grab = { id: idea.id, pos, original: [...idea.position] as Vec3, wasManual: idea.placement === "manual", sentAt: 0 };
       v.drag = null;

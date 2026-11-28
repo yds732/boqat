@@ -40,6 +40,25 @@ describe("Blends", () => {
     expect(blend.title).toBe("A × B");
   });
 
+  it("can be moved by hand, stays put while its sources move, and goes back between them", async () => {
+    const { ws, ann, bo } = setup();
+    await ws.settled();
+    const a = byTitle(ws, "A");
+    const c = byTitle(ws, "C");
+    const res = ws.blend(bo, [
+      { ideaId: a.id, weight: 50 },
+      { ideaId: c.id, weight: 50 },
+    ]);
+    const id = (res as { id: string }).id;
+    const blendOf = () => ws.state().ideas.find((i) => i.id === id)!;
+    expect(ws.move(ann, id, [-4, 3, 2]).ok).toBe(true);
+    expect(blendOf()).toMatchObject({ position: [-4, 3, 2], placement: "manual" });
+    ws.move(ann, a.id, [10, 10, 10]);
+    expect(blendOf().position).toEqual([-4, 3, 2]);
+    expect(ws.move(ann, id, null).ok).toBe(true);
+    expect(blendOf()).toMatchObject({ position: [7.5, 5, 10], placement: "blend" });
+  });
+
   it("follows its sources when one moves", async () => {
     const { ws, ann, bo } = setup();
     await ws.settled();
