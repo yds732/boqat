@@ -133,7 +133,10 @@ export class MindMap {
     const ws = this.opts.workspace();
     const included = ws.ideas.filter((i) => this.included(i.id)).map((i) => i.id);
     if (!included.length) return fail("Pick at least one idea first.");
-    const req: StarterRequest = { prompt: ws.prompt, axes: ws.axes, ideas: ws.ideas, votes: structuredClone(this.votes), included };
+    // Each pick counts as an up vote, so the most picked idea lands in the centre.
+    const votes = structuredClone(this.votes);
+    for (const [userId, ideaId] of Object.entries(this.picks)) (votes[ideaId] ??= {})[`pick:${userId}`] = 1;
+    const req: StarterRequest = { prompt: ws.prompt, axes: ws.axes, ideas: ws.ideas, votes, included };
     const prompt = ws.prompt;
     this.building = (async () => {
       // Yield first, so this.building is set before the code below clears it.
@@ -166,6 +169,7 @@ export class MindMap {
     this.isReady = false;
     this.starterBy = null;
     this.builtAt = null;
+    this.picks = {};
     return this.changed();
   }
 

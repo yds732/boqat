@@ -277,6 +277,27 @@ describe("picks", () => {
     expect(map.state().cards.length).toBeGreaterThan(0);
   });
 
+  it("puts the most picked idea in the centre", async () => {
+    const { map } = setup();
+    map.setPeople(["u1", "u2", "u3"].map((userId) => ({ userId, name: userId })));
+    map.pick("u1", "a");
+    map.pick("u2", "d");
+    map.pick("u3", "d");
+    await map.settled();
+    const st = map.state();
+    expect(st.cards.find((c) => c.id === st.centreId)?.sourceIds).toEqual(["d"]);
+  });
+
+  it("forgets picks when the map is thrown away, so people pick again", async () => {
+    const { map } = setup();
+    map.setPeople([{ userId: "u1", name: "Sam" }]);
+    map.pick("u1", "a");
+    await map.settled();
+    map.clear();
+    expect(map.state().picks).toEqual({});
+    expect(map.state().cards).toEqual([]);
+  });
+
   it("refuses a pick for an idea that doesn't exist", () => {
     const { map } = setup();
     expect(map.pick("u1", "nope").ok).toBe(false);
